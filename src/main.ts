@@ -4,6 +4,13 @@ import cookieParser from "cookie-parser";
 import { AppModule } from "./app.module";
 import { ApiExceptionFilter } from "./common/api-exception.filter";
 
+// Local dev: load .env if present (on Render the variables are injected).
+try {
+  process.loadEnvFile();
+} catch {
+  /* no .env file */
+}
+
 async function bootstrap() {
   // rawBody: the Razorpay webhook signature is computed over the exact bytes.
   const app = await NestFactory.create(AppModule, { rawBody: true });
