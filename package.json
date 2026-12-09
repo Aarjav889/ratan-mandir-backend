@@ -1,0 +1,48 @@
+{
+  "name": "ratan-mandir-api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "prisma generate && nest build",
+    "start": "node dist/main",
+    "start:dev": "nest start --watch",
+    "start:prod": "prisma migrate deploy && node dist/main",
+    "typecheck": "tsc --noEmit",
+    "postinstall": "prisma generate",
+    "seed:banners": "ts-node prisma/seed-banners.ts",
+    "migrate:images": "ts-node scripts/migrate-images-to-cloudinary.ts"
+  },
+  "prisma": {
+    "seed": "ts-node prisma/seed.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "^10.4.22",
+    "@nestjs/core": "^10.4.22",
+    "@nestjs/platform-express": "^10.4.22",
+    "@prisma/client": "^5.22.0",
+    "@vercel/blob": "^2.9.0",
+    "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
+    "cookie-parser": "^1.4.7",
+    "image-size": "^1.2.1",
+    "jose": "^5.10.0",
+    "pdfkit": "^0.21.0",
+    "razorpay": "^2.9.8",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^10.4.9",
+    "@nestjs/schematics": "^10.2.3",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^20.19.43",
+    "@types/pdfkit": "^0.17.7",
+    "prisma": "^5.22.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
+  }
+}

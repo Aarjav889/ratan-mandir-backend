@@ -1,0 +1,316 @@
+// Ratan Mandir — Prisma schema
+// PostgreSQL is the target database (see DATABASE_URL in .env).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+enum CategoryType {
+  RUDRAKSHA
+  GEMSTONE
+  ENERGY_STONE
+  SPIRITUAL_JEWELLERY
+  KARUNGALI
+  VASTU
+  ZODIAC
+  GIFT_HAMPER
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+model Product {
+  id           String       @id @default(cuid())
+  slug         String       @unique
+  name         String
+  description  String
+  basePrice    Decimal      @db.Decimal(10, 2)
+  mrp          Decimal?     @db.Decimal(10, 2)
+  categoryType CategoryType
+  mukhiNumber  Int?
+  gemstoneName String?
+  origin       String?
+  isCertified  Boolean      @default(true)
+  isBestseller Boolean      @default(false)
+  // Toggled from the admin panel. Inactive products are hidden from every
+  // storefront listing/search/sitemap and 404 on direct PDP visits, but
+  // stay in the database (and any past orders referencing them), so this
+  // is a visibility switch, not a delete.
+  isActive     Boolean      @default(true)
+  badge        String?
+  // For GST invoices. Prices are GST-inclusive; gstRate is the percentage
+  // contained in basePrice/variant prices. hsnCode is entered per product in admin.
+  hsnCode      String?
+  gstRate      Decimal      @default(3) @db.Decimal(4, 2)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  variants   ProductVariant[]
+  images     ProductImage[]
+  reviews    Review[]
+  orderItems OrderItem[]
+
+  @@index([categoryType])
+  @@index([mukhiNumber])
+}
+
+model ProductVariant {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  label         String
+  priceOverride Decimal? @db.Decimal(10, 2)
+  stock         Int      @default(0)
+
+  orderItems OrderItem[]
+
+  @@index([productId])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // Points to a local /public placeholder path until real product
+  // photography is supplied by the client.
+  url       String
+  altText   String
+  position  Int     @default(0)
+
+  @@index([productId])
+}
+
+// One row per mukhi (1-14), used to power the "Shop by Mukhi" homepage
+// section and the /shop/[mukhi] listing pages.
+model MukhiInfo {
+  id           String @id @default(cuid())
+  mukhiNumber  Int    @unique
+  deity        String
+  significance String
+}
+
+// The nine Navratna gemstones, used to power the homepage "Navratna" grid.
+model GemstoneInfo {
+  id           String @id @default(cuid())
+  name         String
+  sanskritName String
+  planet       String
+  colorHex     String
+}
+
+// Real per-admin accounts (email + hashed password), replacing the old
+// single shared ADMIN_PASSWORD-only login. Seeded from ADMIN_EMAIL /
+// ADMIN_PASSWORD env vars — see prisma/seed.ts — rather than a public
+// signup flow, since this is an internal/operator-only panel.
+model AdminUser {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
+
+model Customer {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  // Nullable: real authentication (password hashing, OTP, magic-link, etc.)
+  // is a follow-up build item — see README "before going live" checklist.
+  passwordHash String?
+  createdAt    DateTime @default(now())
+
+  addresses Address[]
+  orders    Order[]
+}
+
+model Address {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  line1      String
+  line2      String?
+  city       String
+  state      String
+  pincode    String
+  phone      String
+
+  orders Order[]
+
+  @@index([customerId])
+}
+
+model Order {
+  id                String      @id @default(cuid())
+  // Nullable to support guest checkout (no Customer account required).
+  customerId        String?
+  customer          Customer?   @relation(fields: [customerId], references: [id])
+  status            OrderStatus @default(PENDING)
+  totalAmount       Decimal     @db.Decimal(10, 2)
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  shippingAddressId String?
+  shippingAddress   Address?    @relation(fields: [shippingAddressId], references: [id])
+  couponId          String?
+  coupon            Coupon?     @relation(fields: [couponId], references: [id])
+  discountAmount    Decimal?    @db.Decimal(10, 2)
+  // Optional buyer GSTIN entered at checkout (business buyers), printed on the invoice.
+  buyerGstin        String?
+  createdAt         DateTime    @default(now())
+
+  items   OrderItem[]
+  invoice Invoice?
+
+  @@index([customerId])
+  @@index([status])
+}
+
+model Coupon {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  description     String?
+  discountPercent Int
+  // Orders below this subtotal (in INR) can't use the coupon. Null = no minimum.
+  minOrderValue   Decimal?  @db.Decimal(10, 2)
+  isActive        Boolean   @default(true)
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  orders Order[]
+}
+
+model OrderItem {
+  id              String          @id @default(cuid())
+  orderId         String
+  order           Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product         @relation(fields: [productId], references: [id])
+  variantId       String?
+  variant         ProductVariant? @relation(fields: [variantId], references: [id])
+  quantity        Int
+  priceAtPurchase Decimal         @db.Decimal(10, 2)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Review {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerName String
+  rating       Int
+  comment      String
+  // Seed-data reviews are illustrative sample content, not real customer
+  // reviews — they are seeded with isVerified: false for exactly this reason.
+  isVerified   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([productId])
+}
+
+// ---------------------------------------------------------------------------
+// Admin-managed banners. Images are stored externally (Cloudinary / Blob) and
+// referenced by URL; desktop and mobile images are separate so each can be
+// cropped for its screen. See README "Banner image sizes".
+// ---------------------------------------------------------------------------
+
+enum HeroTheme {
+  LIGHT
+  DARK
+}
+
+enum TextAlign {
+  LEFT
+  CENTER
+  RIGHT
+}
+
+// One slide of the homepage hero carousel.
+model HeroSlide {
+  id              String    @id @default(cuid())
+  position        Int       @default(0)
+  isActive        Boolean   @default(true)
+  // Optional: a slide without images renders on the theme background instead.
+  desktopImageUrl String?
+  mobileImageUrl  String?
+  altText         String    @default("")
+  // LIGHT = dark text on a light background, DARK = light text on a dark one.
+  theme           HeroTheme @default(LIGHT)
+  textAlign       TextAlign @default(LEFT)
+  eyebrow         String?
+  heading         String
+  subtext         String?
+  primaryLabel    String?
+  primaryHref     String?
+  secondaryLabel  String?
+  secondaryHref   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([position])
+}
+
+// Strip shown at the top of a category's shop pages. One per category slug.
+model CategoryBanner {
+  id              String   @id @default(cuid())
+  categorySlug    String   @unique
+  isActive        Boolean  @default(true)
+  desktopImageUrl String
+  mobileImageUrl  String
+  altText         String   @default("")
+  heading         String?
+  subtext         String?
+  linkHref        String?
+  updatedAt       DateTime @updatedAt
+}
+
+// Small key/value store for site-wide settings (e.g. the announcement bar).
+model SiteSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// GST tax invoices. One per order, issued when payment is confirmed. The
+// invoice number is consecutive per financial year (see InvoiceCounter), and
+// `data` is an immutable snapshot of everything printed on the PDF, so later
+// edits to products/prices never change an issued invoice.
+// ---------------------------------------------------------------------------
+model Invoice {
+  id            String   @id @default(cuid())
+  invoiceNumber String   @unique
+  financialYear String
+  sequence      Int
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id])
+  issuedAt      DateTime @default(now())
+  // Denormalised for the admin list / filtering / GST reports.
+  buyerName     String
+  placeOfSupply String
+  isInterState  Boolean
+  taxableValue  Decimal  @db.Decimal(12, 2)
+  taxAmount     Decimal  @db.Decimal(12, 2)
+  grandTotal    Decimal  @db.Decimal(12, 2)
+  data          Json
+
+  @@unique([financialYear, sequence])
+  @@index([issuedAt])
+}
+
+model InvoiceCounter {
+  financialYear String @id
+  lastNumber    Int    @default(0)
+}

@@ -1,0 +1,36 @@
+# Render Blueprint for this repo (the NestJS API). In Render: New + > Blueprint > pick this repo (it is the API on its own).
+# (Or create a "Web Service" by hand with the same values.) The frontend is deployed on Vercel.
+services:
+  - type: web
+    name: ratan-mandir-api
+    runtime: node
+    plan: free # free instances sleep after ~15 min idle; first request then takes ~30-60 s. Use "starter" for always-on.
+    # --include=dev: the build needs the Nest CLI and Prisma, which are dev dependencies.
+    buildCommand: npm ci --include=dev && npm run build
+    # Applies pending database migrations, then starts the API.
+    startCommand: npm run start:prod
+    healthCheckPath: /api/banners/announcement
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: NODE_ENV
+        value: production # makes session cookies "Secure"
+      # --- secrets: Render asks for these on first deploy (never commit real values) ---
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: SESSION_SECRET # MUST be identical to the one set on Vercel
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false

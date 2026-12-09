@@ -1,0 +1,29 @@
+import { Module } from "@nestjs/common";
+import { PrismaModule } from "./prisma/prisma.module";
+import { AuthModule } from "./auth/auth.module";
+import { AccountModule } from "./account/account.module";
+import { AdminModule } from "./admin/admin.module";
+import { CatalogModule } from "./catalog/catalog.module";
+import { CouponsModule } from "./coupons/coupons.module";
+import { PaymentsModule } from "./payments/payments.module";
+import { CheckoutModule } from "./checkout/checkout.module";
+import { BannersModule } from "./banners/banners.module";
+import { StorageModule } from "./storage/storage.module";
+import { InvoicesModule } from "./invoices/invoices.module";
+
+@Module({
+  imports: [
+    PrismaModule,
+    AuthModule,
+    AccountModule,
+    AdminModule,
+    CatalogModule,
+    CouponsModule,
+    PaymentsModule,
+    CheckoutModule,
+    BannersModule,
+    StorageModule,
+    InvoicesModule,
+  ],
+})
+export class AppModule {}
