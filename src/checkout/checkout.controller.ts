@@ -1,10 +1,12 @@
-import { Body, Controller, HttpCode, HttpException, Post } from "@nestjs/common";
+import { Body, Controller, HttpCode, HttpException, Post, Req, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
 import { RazorpayService } from "../payments/razorpay.service";
 import { CouponsService } from "../coupons/coupons.service";
 import { parseOrThrow } from "../common/zod";
-import { InvoicesService } from "../invoices/invoices.service";
+import { OrdersService } from "../orders/orders.service";
+import { PincodeService } from "../pincode/pincode.service";
+import { CustomerGuard, AuthedRequest } from "../auth/guards";
 
 const confirmSchema = z.object({
   dbOrderId: z.string().min(1),
@@ -51,12 +53,14 @@ const checkoutSchema = z.object({
 });
 
 @Controller("checkout")
+@UseGuards(CustomerGuard)
 export class CheckoutController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly razorpay: RazorpayService,
     private readonly coupons: CouponsService,
-    private readonly invoices: InvoicesService
+    private readonly orders: OrdersService,
+    private readonly pincodes: PincodeService
   ) {}
 
   /**
@@ -65,13 +69,15 @@ export class CheckoutController {
    */
   @Post("confirm")
   @HttpCode(200)
-  async confirm(@Body() body: unknown) {
+  async confirm(@Body() body: unknown, @Req() req: AuthedRequest) {
     const { dbOrderId, razorpayPaymentId, razorpaySignature } = parseOrThrow(confirmSchema, body, (e) => ({
       status: 400,
       body: { error: "Invalid payload", details: e.flatten() },
     }));
     const order = await this.prisma.order.findUnique({ where: { id: dbOrderId } });
-    if (!order) throw new HttpException({ error: "Order not found" }, 404);
+    if (!order || order.customerId !== req.customer!.customerId) {
+      throw new HttpException({ error: "Order not found" }, 404);
+    }
 
     if (order.status === "PENDING") {
       const isMock = !process.env.RAZORPAY_KEY_SECRET && (order.razorpayOrderId ?? "").startsWith("order_MOCK");
@@ -87,18 +93,15 @@ export class CheckoutController {
           });
         if (!ok) throw new HttpException({ error: "Payment could not be verified" }, 400);
       }
-      await this.prisma.order.update({
-        where: { id: order.id },
-        data: { status: "PAID", razorpayPaymentId: razorpayPaymentId ?? order.razorpayPaymentId },
-      });
     }
-    if (order.status !== "CANCELLED") await this.invoices.tryIssueForOrder(order.id);
+    // Marks paid, takes stock and issues the invoice; idempotent if the webhook got there first.
+    await this.orders.markPaid(order.id, razorpayPaymentId ?? order.razorpayPaymentId);
     return { ok: true };
   }
 
   @Post()
   @HttpCode(200)
-  async checkout(@Body() body: unknown) {
+  async checkout(@Body() body: unknown, @Req() req: AuthedRequest) {
     const { items, shippingAddress, couponCode } = parseOrThrow(checkoutSchema, body, (e) => ({
       status: 400,
       body: { error: "Invalid checkout payload", details: e.flatten() },
@@ -135,6 +138,17 @@ export class CheckoutController {
             );
           }
           unitPrice = variant.priceOverride ? Number(variant.priceOverride) : unitPrice;
+          if (variant.stock < item.quantity) {
+            throw new HttpException(
+              {
+                error:
+                  variant.stock === 0
+                    ? `${product.name} (${variant.label}) is out of stock.`
+                    : `Only ${variant.stock} left of ${product.name} (${variant.label}).`,
+              },
+              409
+            );
+          }
         }
 
         totalAmount += unitPrice * item.quantity;
@@ -158,20 +172,23 @@ export class CheckoutController {
       }
       const finalAmount = totalAmount - discountAmount;
 
-      // Guest-friendly customer record: find-or-create by email.
-      const customer = await this.prisma.customer.upsert({
-        where: { email: shippingAddress.email },
-        update: { name: shippingAddress.name, phone: shippingAddress.phone },
-        create: { name: shippingAddress.name, email: shippingAddress.email, phone: shippingAddress.phone },
+      // Only logged-in customers can order; the account comes from the session, not the form.
+      const customer = await this.prisma.customer.update({
+        where: { id: req.customer!.customerId },
+        data: { name: shippingAddress.name, phone: shippingAddress.phone },
       });
+
+      // City and state come from the pincode directory so the address can't be spoofed.
+      const place = await this.pincodes.lookup(shippingAddress.pincode);
+      if (!place) throw new HttpException({ error: "Please enter a valid Indian pincode." }, 400);
 
       const address = await this.prisma.address.create({
         data: {
           customerId: customer.id,
           line1: shippingAddress.line1,
           line2: shippingAddress.line2 || null,
-          city: shippingAddress.city,
-          state: shippingAddress.state,
+          city: place.city,
+          state: place.state,
           pincode: shippingAddress.pincode,
           phone: shippingAddress.phone,
         },
@@ -201,6 +218,7 @@ export class CheckoutController {
 
       return {
         dbOrderId: order.id,
+        orderNumber: order.orderNumber,
         razorpayOrderId: razorpayOrder.id,
         amount: razorpayOrder.amount,
         currency: razorpayOrder.currency,

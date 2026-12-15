@@ -60,9 +60,9 @@ export function renderInvoicePdf(inv: InvoiceData): Promise<Buffer> {
     const sellerNext = y + 30 + inv.seller.addressLines.length * 13 + (inv.seller.addressLines.join(" ").length > 55 ? 13 : 0);
     text(`GSTIN: ${inv.seller.gstin} | State code: ${inv.seller.stateCode}`, LEFT, sellerNext);
 
-    labelValue("Invoice no:", String(inv.invoiceNumber), 320, y, 220);
+    labelValue("Invoice no:", inv.invoiceNumber, 320, y, 220);
     labelValue("Date:", dateText(inv.issuedAt), 320, y + 15, 220);
-    labelValue("Order ID:", inv.orderId, 320, y + 30, 220);
+    labelValue("Order no:", inv.orderNumber ? String(inv.orderNumber) : inv.orderId, 320, y + 30, 220);
     labelValue("Payment status:", inv.paymentStatus, 320, y + 45, 220);
 
     y = Math.max(sellerNext + 24, y + 70);

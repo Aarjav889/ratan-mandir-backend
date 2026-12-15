@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "postinstall": "prisma generate",
     "seed:banners": "ts-node prisma/seed-banners.ts",
-    "migrate:images": "ts-node scripts/migrate-images-to-cloudinary.ts"
+    "migrate:images": "ts-node scripts/migrate-images-to-cloudinary.ts",
+    "import:pincodes": "ts-node scripts/import-pincodes.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

@@ -3,7 +3,7 @@ import type { RawBodyRequest } from "@nestjs/common";
 import type { Request } from "express";
 import { PrismaService } from "../prisma/prisma.service";
 import { RazorpayService } from "./razorpay.service";
-import { InvoicesService } from "../invoices/invoices.service";
+import { OrdersService } from "../orders/orders.service";
 
 /**
  * Razorpay webhook handler.
@@ -17,7 +17,7 @@ export class PaymentsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly razorpay: RazorpayService,
-    private readonly invoices: InvoicesService
+    private readonly orders: OrdersService
   ) {}
 
   @Post("razorpay")
@@ -41,12 +41,13 @@ export class PaymentsController {
     if (payload.event === "payment.captured" && paymentEntity?.order_id) {
       const order = await this.prisma.order.findFirst({ where: { razorpayOrderId: paymentEntity.order_id } });
       if (order) {
-        await this.prisma.order.update({
-          where: { id: order.id },
-          data: { status: "PAID", razorpayPaymentId: paymentEntity.id ?? order.razorpayPaymentId },
-        });
-        // Payment confirmed -> issue the GST tax invoice (never fails the webhook).
-        await this.invoices.tryIssueForOrder(order.id);
+        // Marks paid, takes stock and issues the GST invoice (idempotent).
+        // A sold-out conflict must not make Razorpay retry the webhook forever.
+        try {
+          await this.orders.markPaid(order.id, paymentEntity.id ?? order.razorpayPaymentId);
+        } catch (error) {
+          console.error(`Webhook: could not mark order ${order.id} paid: ${(error as Error).message}`);
+        }
       }
     }
 

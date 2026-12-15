@@ -10,6 +10,9 @@ import { CheckoutModule } from "./checkout/checkout.module";
 import { BannersModule } from "./banners/banners.module";
 import { StorageModule } from "./storage/storage.module";
 import { InvoicesModule } from "./invoices/invoices.module";
+import { OrdersModule } from "./orders/orders.module";
+import { PincodeModule } from "./pincode/pincode.module";
+import { DeliveryModule } from "./delivery/delivery.module";
 
 @Module({
   imports: [
@@ -24,6 +27,9 @@ import { InvoicesModule } from "./invoices/invoices.module";
     BannersModule,
     StorageModule,
     InvoicesModule,
+    OrdersModule,
+    PincodeModule,
+    DeliveryModule,
   ],
 })
 export class AppModule {}

@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Patch, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpException, Param, Patch, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "../auth/guards";
 import { notFound, parseOrThrow } from "../common/zod";
 import { InvoicesService } from "../invoices/invoices.service";
+import { OrdersService } from "../orders/orders.service";
 
 const statusSchema = z.object({
   status: z.enum(["PENDING", "PAID", "SHIPPED", "DELIVERED", "CANCELLED"]),
@@ -14,7 +15,8 @@ const statusSchema = z.object({
 export class AdminOrdersController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly invoices: InvoicesService
+    private readonly invoices: InvoicesService,
+    private readonly orderService: OrdersService
   ) {}
 
   @Get("dashboard")
@@ -80,13 +82,11 @@ export class AdminOrdersController {
       body: { error: "Invalid status" },
     }));
     try {
-      const order = await this.prisma.order.update({ where: { id }, data: { status } });
-      // Marking an order paid (or later) issues its tax invoice if it has none yet.
-      if (status === "PAID" || status === "SHIPPED" || status === "DELIVERED") {
-        await this.invoices.tryIssueForOrder(order.id);
-      }
+      // Handles stock (take on first payment, give back on cancel) and invoice issue.
+      const order = await this.orderService.setStatus(id, status);
       return { order };
-    } catch {
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw notFound("Order");
     }
   }

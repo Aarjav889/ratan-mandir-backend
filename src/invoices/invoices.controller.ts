@@ -5,7 +5,7 @@ import { AdminGuard, AuthedRequest, CustomerGuard } from "../auth/guards";
 import { notFound } from "../common/zod";
 import { InvoicesService } from "./invoices.service";
 
-const fileName = (invoiceNumber: number) => `Invoice-${invoiceNumber}.pdf`;
+const fileName = (invoiceNumber: string) => `Invoice-${invoiceNumber.replace(/\//g, "-")}.pdf`;
 
 @Controller()
 export class InvoicesController {
@@ -14,7 +14,7 @@ export class InvoicesController {
     private readonly prisma: PrismaService
   ) {}
 
-  private async sendPdf(res: Response, invoice: { invoiceNumber: number; data: any }, download: boolean) {
+  private async sendPdf(res: Response, invoice: { invoiceNumber: string; data: any }, download: boolean) {
     const pdf = await this.invoices.pdfFor(invoice);
     res.set({
       "Content-Type": "application/pdf",

@@ -2,9 +2,10 @@ import type { InvoiceLine, InvoiceTotals, TaxGroup } from "./invoice-calc";
 
 /** Everything printed on an invoice. Stored as JSON when the invoice is issued, so it never changes afterwards. */
 export interface InvoiceData {
-  invoiceNumber: number;
+  invoiceNumber: string;
   issuedAt: string; // ISO
   orderId: string;
+  orderNumber?: number; // absent on invoices issued before order numbers existed
   paymentStatus: string;
   seller: {
     tradeName: string;
