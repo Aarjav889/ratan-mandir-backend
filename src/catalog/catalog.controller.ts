@@ -63,11 +63,6 @@ export class CatalogController {
     return this.catalog.mukhi(mukhiNumber);
   }
 
-  @Get("catalog/gemstones")
-  gemstones() {
-    return this.catalog.gemstones();
-  }
-
   @Get("catalog/categories/:category/varieties/:variety")
   async categoryVariety(@Param("category") category: string, @Param("variety") variety: string) {
     const data = await this.catalog.categoryVariety(category, variety);

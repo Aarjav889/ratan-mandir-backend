@@ -59,7 +59,7 @@ export class CatalogService {
 
   private async cards(where: Prisma.ProductWhereInput, extra: { take?: number; orderBy?: Prisma.ProductOrderByWithRelationInput | Prisma.ProductOrderByWithRelationInput[] } = {}) {
     const products = await this.prisma.product.findMany({
-      where: { isActive: true, ...where },
+      where: { ...where, isActive: true, categoryType: { not: "GEMSTONE" } },
       include: CARD_INCLUDE,
       orderBy: extra.orderBy ?? { createdAt: "desc" },
       take: extra.take,
@@ -95,7 +95,7 @@ export class CatalogService {
         reviews: { orderBy: { createdAt: "desc" } },
       },
     });
-    if (!product || !product.isActive) return null;
+    if (!product || !product.isActive || product.categoryType === "GEMSTONE") return null;
 
     const related = await this.cards(
       {
@@ -132,6 +132,7 @@ export class CatalogService {
     const products = await this.prisma.product.findMany({
       where: {
         isActive: true,
+        categoryType: { not: "GEMSTONE" },
         OR: [
           { name: { contains: q, mode: "insensitive" } },
           { description: { contains: q, mode: "insensitive" } },
@@ -177,10 +178,6 @@ export class CatalogService {
     return { mukhiInfo, products, stockedMukhis };
   }
 
-  async gemstones() {
-    return { products: await this.cards({ categoryType: "GEMSTONE" }) };
-  }
-
   /** Display metadata only — the Prisma `where` stays server-side. */
   private publicVariety(v: { slug: string; label: string; description: string }) {
     return { slug: v.slug, label: v.label, description: v.description };
@@ -209,7 +206,7 @@ export class CatalogService {
 
   async sitemap() {
     const [products, mukhiNumbers] = await Promise.all([
-      this.prisma.product.findMany({ where: { isActive: true }, select: { slug: true, updatedAt: true } }),
+      this.prisma.product.findMany({ where: { isActive: true, categoryType: { not: "GEMSTONE" } }, select: { slug: true, updatedAt: true } }),
       // Only mukhi pages with real products — thin/empty pages hurt SEO.
       this.stockedMukhis(),
     ]);

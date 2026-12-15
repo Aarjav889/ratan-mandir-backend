@@ -10,6 +10,8 @@ import { renderInvoicePdf } from "./invoice-pdf";
 /** Orders in these states have been paid, so they get a tax invoice. */
 const INVOICEABLE = ["PAID", "SHIPPED", "DELIVERED"] as const;
 
+const COUNTER_KEY = "GLOBAL";
+
 /** Indian financial year (April-March) of a date, e.g. "2026-27". Uses IST. */
 export function financialYearOf(date: Date): string {
   const ist = new Date(date.getTime() + 5.5 * 60 * 60 * 1000);
@@ -88,13 +90,14 @@ export class InvoicesService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // One global running integer (not reset per financial year).
         const counter = await tx.invoiceCounter.upsert({
-          where: { financialYear },
+          where: { financialYear: COUNTER_KEY },
           update: { lastNumber: { increment: 1 } },
-          create: { financialYear, lastNumber: 1 },
+          create: { financialYear: COUNTER_KEY, lastNumber: 1 },
         });
         const sequence = counter.lastNumber;
-        const invoiceNumber = `RM/${financialYear}/${String(sequence).padStart(4, "0")}`;
+        const invoiceNumber = sequence;
 
         const data: InvoiceData = {
           invoiceNumber,
@@ -187,7 +190,7 @@ export class InvoicesService {
     if (filters.q?.trim()) {
       const q = filters.q.trim();
       where.OR = [
-        { invoiceNumber: { contains: q, mode: "insensitive" } },
+        ...(/^\d{1,9}$/.test(q) ? [{ invoiceNumber: Number(q) }] : []),
         { orderId: { contains: q, mode: "insensitive" } },
         { buyerName: { contains: q, mode: "insensitive" } },
       ];

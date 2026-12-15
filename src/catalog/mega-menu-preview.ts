@@ -16,7 +16,7 @@ export type MegaMenuPreview = Record<string, MenuPreviewProduct[]>;
 // Maps each CategoryType to its CategoryTaxonomyItem.slug (frontend taxonomy).
 const CATEGORY_TYPE_TO_TAXONOMY_SLUG: Record<CategoryType, string> = {
   RUDRAKSHA: "rudraksha",
-  GEMSTONE: "gemstones",
+  GEMSTONE: "gemstones", // legacy; hidden from the storefront
   ENERGY_STONE: "energy-stones",
   SPIRITUAL_JEWELLERY: "spiritual-jewellery",
   KARUNGALI: "karungali",
@@ -51,7 +51,7 @@ export async function getMegaMenuPreview(prisma: PrismaService): Promise<MegaMen
   const preview: MegaMenuPreview = {};
 
   const products = await prisma.product.findMany({
-    where: { isActive: true },
+    where: { isActive: true, categoryType: { not: "GEMSTONE" } },
     include: { images: { orderBy: { position: "asc" }, take: 1 } },
     orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
   });

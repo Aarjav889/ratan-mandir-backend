@@ -4,6 +4,13 @@ import { PrismaService } from "../prisma/prisma.service";
 import { RazorpayService } from "../payments/razorpay.service";
 import { CouponsService } from "../coupons/coupons.service";
 import { parseOrThrow } from "../common/zod";
+import { InvoicesService } from "../invoices/invoices.service";
+
+const confirmSchema = z.object({
+  dbOrderId: z.string().min(1),
+  razorpayPaymentId: z.string().optional(),
+  razorpaySignature: z.string().optional(),
+});
 
 const checkoutSchema = z.object({
   items: z
@@ -48,8 +55,46 @@ export class CheckoutController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly razorpay: RazorpayService,
-    private readonly coupons: CouponsService
+    private readonly coupons: CouponsService,
+    private readonly invoices: InvoicesService
   ) {}
+
+  /**
+   * Called by the storefront once payment succeeds. Marks the order PAID and
+   * issues its tax invoice. The Razorpay webhook does the same (idempotent).
+   */
+  @Post("confirm")
+  @HttpCode(200)
+  async confirm(@Body() body: unknown) {
+    const { dbOrderId, razorpayPaymentId, razorpaySignature } = parseOrThrow(confirmSchema, body, (e) => ({
+      status: 400,
+      body: { error: "Invalid payload", details: e.flatten() },
+    }));
+    const order = await this.prisma.order.findUnique({ where: { id: dbOrderId } });
+    if (!order) throw new HttpException({ error: "Order not found" }, 404);
+
+    if (order.status === "PENDING") {
+      const isMock = !process.env.RAZORPAY_KEY_SECRET && (order.razorpayOrderId ?? "").startsWith("order_MOCK");
+      if (!isMock) {
+        const ok =
+          !!order.razorpayOrderId &&
+          !!razorpayPaymentId &&
+          !!razorpaySignature &&
+          this.razorpay.verifyPaymentSignature({
+            orderId: order.razorpayOrderId,
+            paymentId: razorpayPaymentId,
+            signature: razorpaySignature,
+          });
+        if (!ok) throw new HttpException({ error: "Payment could not be verified" }, 400);
+      }
+      await this.prisma.order.update({
+        where: { id: order.id },
+        data: { status: "PAID", razorpayPaymentId: razorpayPaymentId ?? order.razorpayPaymentId },
+      });
+    }
+    if (order.status !== "CANCELLED") await this.invoices.tryIssueForOrder(order.id);
+    return { ok: true };
+  }
 
   @Post()
   @HttpCode(200)

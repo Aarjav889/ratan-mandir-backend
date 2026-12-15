@@ -27,6 +27,10 @@ const hsnCode = z.preprocess(
   (v) => (typeof v === "string" && v.trim() === "" ? null : v),
   z.string().trim().regex(/^\d{4,8}$/, "HSN code must be 4 to 8 digits").nullable()
 );
+const howToWear = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+  z.string().trim().max(2000).nullable()
+);
 const gstRate = z.number().min(0).max(28);
 
 const variantInput = z.object({
@@ -43,7 +47,7 @@ const createSchema = z.object({
     .regex(/^[a-z0-9-]+$/, "Slug may only contain lowercase letters, numbers and hyphens")
     .optional(),
   description: z.string().min(10),
-  categoryType: z.nativeEnum(CategoryType),
+  categoryType: z.nativeEnum(CategoryType).refine((c) => c !== "GEMSTONE", "Gemstones are no longer sold"),
   basePrice: z.number().positive(),
   mrp: z.number().positive().nullable().optional(),
   origin: z.string().optional(),
@@ -51,6 +55,7 @@ const createSchema = z.object({
   isBestseller: z.boolean().optional(),
   isActive: z.boolean().optional(),
   hsnCode: hsnCode.optional(),
+  howToWear: howToWear.optional(),
   gstRate: gstRate.optional(),
   images: z
     .array(z.object({ url: z.string().min(1), altText: z.string().min(1) }))
@@ -61,7 +66,7 @@ const createSchema = z.object({
 const updateSchema = z.object({
   name: z.string().min(3).optional(),
   description: z.string().min(10).optional(),
-  categoryType: z.nativeEnum(CategoryType).optional(),
+  categoryType: z.nativeEnum(CategoryType).refine((c) => c !== "GEMSTONE", "Gemstones are no longer sold").optional(),
   basePrice: z.number().positive().optional(),
   mrp: z.number().positive().nullable().optional(),
   origin: z.string().nullable().optional(),
@@ -69,6 +74,7 @@ const updateSchema = z.object({
   isBestseller: z.boolean().optional(),
   isActive: z.boolean().optional(),
   hsnCode: hsnCode.optional(),
+  howToWear: howToWear.optional(),
   gstRate: gstRate.optional(),
   // Full replace — safe because ProductImage has no other FK pointing at it.
   images: z.array(z.object({ url: z.string().min(1), altText: z.string().min(1) })).min(1).optional(),
@@ -110,7 +116,7 @@ export class AdminProductsController {
     const data = parseOrThrow(createSchema, body, invalidProduct);
     const { name, description, categoryType, basePrice, mrp, origin, badge, isBestseller, isActive, images, variants } =
       data;
-    const { hsnCode: hsn, gstRate: rate } = data;
+    const { hsnCode: hsn, gstRate: rate, howToWear: wear } = data;
 
     const baseSlug = data.slug ?? slugify(name);
     let slug = baseSlug;
@@ -133,6 +139,7 @@ export class AdminProductsController {
         isBestseller: isBestseller ?? false,
         isActive: isActive ?? true,
         hsnCode: hsn ?? null,
+        howToWear: wear ?? null,
         ...(rate !== undefined && { gstRate: rate }),
         images: { create: images.map((img, i) => ({ ...img, position: i })) },
         variants: { create: variants },

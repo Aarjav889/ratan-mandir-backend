@@ -53,6 +53,8 @@ model Product {
   // contained in basePrice/variant prices. hsnCode is entered per product in admin.
   hsnCode      String?
   gstRate      Decimal      @default(3) @db.Decimal(4, 2)
+  // Admin-editable "How to Wear" text; blank falls back to the category default.
+  howToWear    String?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -291,7 +293,7 @@ model SiteSetting {
 // ---------------------------------------------------------------------------
 model Invoice {
   id            String   @id @default(cuid())
-  invoiceNumber String   @unique
+  invoiceNumber Int      @unique
   financialYear String
   sequence      Int
   orderId       String   @unique
@@ -306,7 +308,6 @@ model Invoice {
   grandTotal    Decimal  @db.Decimal(12, 2)
   data          Json
 
-  @@unique([financialYear, sequence])
   @@index([issuedAt])
 }
 

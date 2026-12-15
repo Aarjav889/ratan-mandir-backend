@@ -3,7 +3,6 @@ import { PrismaService } from "../prisma/prisma.service";
 
 export const CATEGORY_BANNER_SLUGS = [
   "rudraksha",
-  "gemstones",
   "energy-stones",
   "karungali",
   "vastu",
