@@ -6,7 +6,62 @@ import { AdminGuard } from "../auth/guards";
 import { notFound, parseOrThrow } from "../common/zod";
 import { CouponsService } from "./coupons.service";
 
-const validateSchema = z.object({ code: z.string().min(1), subtotal: z.number().nonnegative() });
+const validateSchema = z.object({
+  code: z.string().min(1),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().min(1),
+        variantId: z.string().nullable(),
+        quantity: z.number().int().positive(),
+      })
+    )
+    .default([]),
+});
+
+const CATEGORIES = [
+  "RUDRAKSHA",
+  "ENERGY_STONE",
+  "SPIRITUAL_JEWELLERY",
+  "KARUNGALI",
+  "VASTU",
+  "ZODIAC",
+  "GIFT_HAMPER",
+] as const;
+
+// Offer fields shared by create and update. Cross-field rules are in checkOffer().
+const offerFields = {
+  description: z.string().nullable().optional(),
+  type: z.enum(["PERCENT", "FLAT", "BUY_X_GET_Y", "FREE_GIFT"]),
+  discountPercent: z.number().int().min(0).max(100).optional(),
+  discountFlat: z.number().positive().nullable().optional(),
+  productIds: z.array(z.string().min(1)).optional(),
+  categories: z.array(z.enum(CATEGORIES)).optional(),
+  buyQty: z.number().int().min(1).nullable().optional(),
+  getQty: z.number().int().min(1).nullable().optional(),
+  minItems: z.number().int().min(1).nullable().optional(),
+  giftVariantId: z.string().nullable().optional(),
+  minOrderValue: z.number().positive().nullable().optional(),
+  isActive: z.boolean().optional(),
+  expiresAt: z.string().datetime().nullable().optional(),
+};
+
+/** Each offer type needs its own fields; returns an error message or null. */
+function checkOffer(o: {
+  type: string;
+  discountPercent?: number;
+  discountFlat?: number | null;
+  buyQty?: number | null;
+  getQty?: number | null;
+  minItems?: number | null;
+  giftVariantId?: string | null;
+}): string | null {
+  if (o.type === "PERCENT" && !(o.discountPercent && o.discountPercent >= 1)) return "Enter a discount percentage (1-100).";
+  if (o.type === "FLAT" && !o.discountFlat) return "Enter the flat discount amount in rupees.";
+  if (o.type === "BUY_X_GET_Y" && !(o.buyQty && o.getQty)) return "Enter how many to buy and how many are free.";
+  if (o.type === "FREE_GIFT" && !(o.minItems && o.giftVariantId)) return "Enter how many items trigger the gift and choose the free product.";
+  return null;
+}
 
 const createSchema = z.object({
   code: z
@@ -14,22 +69,13 @@ const createSchema = z.object({
     .min(3)
     .max(30)
     .regex(/^[A-Za-z0-9-]+$/, "Code may only contain letters, numbers and hyphens"),
-  description: z.string().optional(),
-  discountPercent: z.number().int().min(1).max(100),
-  minOrderValue: z.number().positive().nullable().optional(),
-  isActive: z.boolean().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
+  ...offerFields,
 });
 
-const updateSchema = z.object({
-  // Code is intentionally not editable — changing it after it's been shared
-  // would silently break it for anyone holding the old code.
-  description: z.string().nullable().optional(),
-  discountPercent: z.number().int().min(1).max(100).optional(),
-  minOrderValue: z.number().positive().nullable().optional(),
-  isActive: z.boolean().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
-});
+// Code is intentionally not editable: changing it after it's been shared would
+// silently break it for anyone holding the old code.
+// `type` is optional on update so quick toggles (e.g. just { isActive }) still work.
+const updateSchema = z.object({ ...offerFields, type: offerFields.type.optional() });
 
 const invalidCoupon = (e: z.ZodError) => ({
   status: 400,
@@ -48,9 +94,9 @@ export class CouponsController {
   async validate(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const data = parseOrThrow(validateSchema, body, () => ({
       status: 400,
-      body: { valid: false, message: "Invalid request." },
+      body: { valid: false, message: "Invalid request.", discountAmount: 0 },
     }));
-    const result = await this.coupons.validate(data.code, data.subtotal);
+    const result = await this.coupons.evaluateForCart(data.code, data.items);
     res.status(result.valid ? 200 : 400);
     return result;
   }
@@ -64,11 +110,9 @@ export class CouponsController {
   @Post("admin/coupons")
   @UseGuards(AdminGuard)
   async create(@Body() body: unknown) {
-    const { code, description, discountPercent, minOrderValue, isActive, expiresAt } = parseOrThrow(
-      createSchema,
-      body,
-      invalidCoupon
-    );
+    const { code, expiresAt, ...offer } = parseOrThrow(createSchema, body, invalidCoupon);
+    const problem = checkOffer(offer);
+    if (problem) throw new HttpException({ error: problem }, 400);
     const normalizedCode = code.trim().toUpperCase();
 
     const duplicate = await this.prisma.coupon.findUnique({ where: { code: normalizedCode } });
@@ -77,14 +121,30 @@ export class CouponsController {
     const coupon = await this.prisma.coupon.create({
       data: {
         code: normalizedCode,
-        description: description?.trim() || null,
-        discountPercent,
-        minOrderValue: minOrderValue ?? null,
-        isActive: isActive ?? true,
+        ...this.offerData(offer),
         expiresAt: expiresAt ? new Date(expiresAt) : null,
       },
     });
     return { coupon };
+  }
+
+  /** Normalises offer input: fields that don't belong to the chosen type are cleared. */
+  private offerData(o: z.infer<typeof updateSchema> & { type: NonNullable<z.infer<typeof updateSchema>["type"]> }) {
+    const t = o.type;
+    return {
+      type: t,
+      description: o.description?.trim() || null,
+      discountPercent: t === "PERCENT" ? o.discountPercent ?? 0 : 0,
+      discountFlat: t === "FLAT" ? o.discountFlat ?? null : null,
+      productIds: o.productIds ?? [],
+      categories: o.categories ?? [],
+      buyQty: t === "BUY_X_GET_Y" ? o.buyQty ?? null : null,
+      getQty: t === "BUY_X_GET_Y" ? o.getQty ?? null : null,
+      minItems: t === "FREE_GIFT" ? o.minItems ?? null : null,
+      giftVariantId: t === "FREE_GIFT" ? o.giftVariantId ?? null : null,
+      minOrderValue: o.minOrderValue ?? null,
+      isActive: o.isActive ?? true,
+    };
   }
 
   @Get("admin/coupons/:id")
@@ -100,16 +160,31 @@ export class CouponsController {
   @Patch("admin/coupons/:id")
   @UseGuards(AdminGuard)
   async update(@Param("id") id: string, @Body() body: unknown) {
-    const data = parseOrThrow(updateSchema, body, invalidCoupon);
-
+    const { expiresAt, ...offer } = parseOrThrow(updateSchema, body, invalidCoupon);
     const existing = await this.prisma.coupon.findUnique({ where: { id } });
     if (!existing) throw notFound("Coupon");
 
-    const { expiresAt, ...rest } = data;
+    // Quick edit without a full offer (e.g. the Active toggle).
+    if (!offer.type) {
+      const coupon = await this.prisma.coupon.update({
+        where: { id },
+        data: {
+          ...(offer.isActive !== undefined && { isActive: offer.isActive }),
+          ...(offer.description !== undefined && { description: offer.description?.trim() || null }),
+          ...(offer.minOrderValue !== undefined && { minOrderValue: offer.minOrderValue }),
+          ...(expiresAt !== undefined && { expiresAt: expiresAt ? new Date(expiresAt) : null }),
+        },
+      });
+      return { coupon };
+    }
+    const full = { ...offer, type: offer.type };
+    const problem = checkOffer(full);
+    if (problem) throw new HttpException({ error: problem }, 400);
+
     const coupon = await this.prisma.coupon.update({
       where: { id },
       data: {
-        ...rest,
+        ...this.offerData(full),
         ...(expiresAt !== undefined && { expiresAt: expiresAt ? new Date(expiresAt) : null }),
       },
     });

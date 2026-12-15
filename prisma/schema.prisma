@@ -22,6 +22,13 @@ enum CategoryType {
   GIFT_HAMPER
 }
 
+enum CouponType {
+  PERCENT      // X% off eligible items
+  FLAT         // flat rupees off eligible items
+  BUY_X_GET_Y  // buy buyQty eligible items, the getQty cheapest are free
+  FREE_GIFT    // enough eligible items -> a chosen product is added free
+}
+
 enum OrderStatus {
   PENDING
   PAID
@@ -75,7 +82,8 @@ model ProductVariant {
   priceOverride Decimal? @db.Decimal(10, 2)
   stock         Int      @default(0)
 
-  orderItems OrderItem[]
+  orderItems  OrderItem[]
+  giftCoupons Coupon[]
 
   @@index([productId])
 }
@@ -184,7 +192,20 @@ model Coupon {
   id              String    @id @default(cuid())
   code            String    @unique
   description     String?
-  discountPercent Int
+  type            CouponType @default(PERCENT)
+  discountPercent Int        @default(0)
+  discountFlat    Decimal?   @db.Decimal(10, 2)
+  // Eligible items: a cart line counts if its product is in productIds OR its
+  // category is in categories. Both empty = every item.
+  productIds      String[]
+  categories      CategoryType[]
+  // BUY_X_GET_Y: buy `buyQty`, get `getQty` of the cheapest eligible units free.
+  buyQty          Int?
+  getQty          Int?
+  // FREE_GIFT: once the cart has `minItems` eligible units, add this variant free.
+  minItems        Int?
+  giftVariantId   String?
+  giftVariant     ProductVariant? @relation(fields: [giftVariantId], references: [id], onDelete: SetNull)
   // Orders below this subtotal (in INR) can't use the coupon. Null = no minimum.
   minOrderValue   Decimal?  @db.Decimal(10, 2)
   isActive        Boolean   @default(true)
@@ -204,6 +225,8 @@ model OrderItem {
   variant         ProductVariant? @relation(fields: [variantId], references: [id])
   quantity        Int
   priceAtPurchase Decimal         @db.Decimal(10, 2)
+  // Free gift added by a FREE_GIFT coupon (priceAtPurchase is 0).
+  isFree          Boolean         @default(false)
 
   @@index([orderId])
   @@index([productId])

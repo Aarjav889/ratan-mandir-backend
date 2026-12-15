@@ -2,7 +2,7 @@ import { Body, Controller, HttpCode, HttpException, Post, Req, UseGuards } from 
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
 import { RazorpayService } from "../payments/razorpay.service";
-import { CouponsService } from "../coupons/coupons.service";
+import { CouponsService, type CouponLine } from "../coupons/coupons.service";
 import { parseOrThrow } from "../common/zod";
 import { OrdersService } from "../orders/orders.service";
 import { PincodeService } from "../pincode/pincode.service";
@@ -120,7 +120,9 @@ export class CheckoutController {
         variantId: string | null;
         quantity: number;
         priceAtPurchase: number;
+        isFree?: boolean;
       }[] = [];
+      const couponLines: CouponLine[] = [];
 
       for (const item of items) {
         const product = products.find((p) => p.id === item.productId);
@@ -152,6 +154,13 @@ export class CheckoutController {
         }
 
         totalAmount += unitPrice * item.quantity;
+        couponLines.push({
+          productId: item.productId,
+          variantId: item.variantId,
+          categoryType: product.categoryType,
+          unitPrice,
+          qty: item.quantity,
+        });
         orderItemsData.push({
           productId: item.productId,
           variantId: item.variantId,
@@ -163,12 +172,30 @@ export class CheckoutController {
       let couponId: string | null = null;
       let discountAmount = 0;
       if (couponCode) {
-        const couponResult = await this.coupons.validate(couponCode, totalAmount);
+        const couponResult = await this.coupons.evaluate(couponCode, couponLines);
         if (!couponResult.valid) {
           throw new HttpException({ error: couponResult.message }, 400);
         }
         couponId = couponResult.couponId ?? null;
-        discountAmount = couponResult.discountAmount ?? 0;
+        discountAmount = couponResult.discountAmount;
+        if (couponResult.freeItem) {
+          // Free gift: a ₹0 line. Make sure it's still in stock after the paid lines.
+          const gift = couponResult.freeItem;
+          const alreadyOrdered = orderItemsData
+            .filter((o) => o.variantId === gift.variantId)
+            .reduce((s, o) => s + o.quantity, 0);
+          const variant = await this.prisma.productVariant.findUnique({ where: { id: gift.variantId } });
+          if (!variant || variant.stock < alreadyOrdered + 1) {
+            throw new HttpException({ error: "The free gift for this offer just went out of stock." }, 409);
+          }
+          orderItemsData.push({
+            productId: gift.productId,
+            variantId: gift.variantId,
+            quantity: 1,
+            priceAtPurchase: 0,
+            isFree: true,
+          });
+        }
       }
       const finalAmount = totalAmount - discountAmount;
 

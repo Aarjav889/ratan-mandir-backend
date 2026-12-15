@@ -6,7 +6,7 @@
  *
  * The CSV is the "All India Pincode Directory" from data.gov.in (columns include
  * pincode, district, statename, officename). Header names are matched
- * case-insensitively. Safe to re-run: rows are upserted.
+ * case-insensitively. Safe to re-run: already-loaded pincodes are skipped.
  */
 import { readFileSync } from "fs";
 import path from "path";
@@ -71,12 +71,10 @@ async function main() {
 
   const prisma = new PrismaClient();
   const all = [...byPin.values()];
-  for (let i = 0; i < all.length; i += 1000) {
-    const batch = all.slice(i, i + 1000);
-    await prisma.$transaction(
-      batch.map((p) => prisma.pincode.upsert({ where: { pincode: p.pincode }, update: p, create: p }))
-    );
-    console.log(`${Math.min(i + 1000, all.length)} / ${all.length}`);
+  // Bulk insert (one statement per 2000 rows); existing pincodes are skipped, so re-running is safe.
+  for (let i = 0; i < all.length; i += 2000) {
+    await prisma.pincode.createMany({ data: all.slice(i, i + 2000), skipDuplicates: true });
+    console.log(`${Math.min(i + 2000, all.length)} / ${all.length}`);
   }
   await prisma.$disconnect();
   console.log(`Imported ${all.length} pincodes.`);

@@ -64,7 +64,9 @@ export class InvoicesService {
 
     const computed = computeInvoice({
       lines: order.items.map((item) => ({
-        name: item.variant ? `${item.product.name} (${item.variant.label})` : item.product.name,
+        name:
+          (item.variant ? `${item.product.name} (${item.variant.label})` : item.product.name) +
+          (item.isFree ? " (free gift)" : ""),
         hsn: item.product.hsnCode,
         qty: item.quantity,
         unitPrice: Number(item.priceAtPurchase),
