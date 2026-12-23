@@ -18,6 +18,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "../auth/guards";
 import { notFound, parseOrThrow } from "../common/zod";
 import { slugify } from "../lib/format";
+import { PURPOSE_SLUGS } from "../lib/purposes";
 import { ImageStorageService } from "../storage/image-storage.service";
 import { MAX_UPLOAD_BYTES, resolveKind, validateImage } from "../storage/image-rules";
 
@@ -32,6 +33,15 @@ const howToWear = z.preprocess(
   z.string().trim().max(2000).nullable()
 );
 const gstRate = z.number().min(0).max(28);
+const longText = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+  z.string().trim().max(4000).nullable()
+);
+const optionalUrl = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+  z.string().trim().max(1000).nullable()
+);
+const seeks = z.array(z.enum(PURPOSE_SLUGS));
 
 const variantInput = z.object({
   label: z.string().min(1),
@@ -57,6 +67,11 @@ const createSchema = z.object({
   hsnCode: hsnCode.optional(),
   howToWear: howToWear.optional(),
   gstRate: gstRate.optional(),
+  benefits: longText.optional(),
+  certificateInfo: longText.optional(),
+  certificateImageUrl: optionalUrl.optional(),
+  isCertified: z.boolean().optional(),
+  seeks: seeks.optional(),
   images: z
     .array(z.object({ url: z.string().min(1), altText: z.string().min(1) }))
     .min(1, "At least one image is required"),
@@ -76,6 +91,11 @@ const updateSchema = z.object({
   hsnCode: hsnCode.optional(),
   howToWear: howToWear.optional(),
   gstRate: gstRate.optional(),
+  benefits: longText.optional(),
+  certificateInfo: longText.optional(),
+  certificateImageUrl: optionalUrl.optional(),
+  isCertified: z.boolean().optional(),
+  seeks: seeks.optional(),
   // Full replace — safe because ProductImage has no other FK pointing at it.
   images: z.array(z.object({ url: z.string().min(1), altText: z.string().min(1) })).min(1).optional(),
   // Append-only. Existing variants are edited via /api/admin/variants/:id —
@@ -140,6 +160,11 @@ export class AdminProductsController {
         isActive: isActive ?? true,
         hsnCode: hsn ?? null,
         howToWear: wear ?? null,
+        benefits: data.benefits ?? null,
+        certificateInfo: data.certificateInfo ?? null,
+        certificateImageUrl: data.certificateImageUrl ?? null,
+        isCertified: data.isCertified ?? true,
+        seeks: data.seeks ?? [],
         ...(rate !== undefined && { gstRate: rate }),
         images: { create: images.map((img, i) => ({ ...img, position: i })) },
         variants: { create: variants },

@@ -7,6 +7,8 @@ import { parseOrThrow } from "../common/zod";
 import { OrdersService } from "../orders/orders.service";
 import { PincodeService } from "../pincode/pincode.service";
 import { CustomerGuard, AuthedRequest } from "../auth/guards";
+import { SIDDH_FEE } from "../lib/purposes";
+import { normalizeMobile } from "../lib/mobile";
 
 const confirmSchema = z.object({
   dbOrderId: z.string().min(1),
@@ -21,6 +23,8 @@ const checkoutSchema = z.object({
         productId: z.string().min(1),
         variantId: z.string().nullable(),
         quantity: z.number().int().positive(),
+        // "Get Siddh product" (Pran Pratishtha) add-on: +SIDDH_FEE per unit, priced server-side.
+        siddh: z.boolean().optional(),
         // Client-sent price is a display fallback only — the authoritative
         // price is always re-read from the database below.
         price: z.number().nonnegative(),
@@ -29,8 +33,20 @@ const checkoutSchema = z.object({
     .min(1, "Cart cannot be empty"),
   shippingAddress: z.object({
     name: z.string().min(1),
-    email: z.string().email(),
-    phone: z.string().min(6),
+    // Optional; blank means none.
+    email: z
+      .string()
+      .trim()
+      .optional()
+      .nullable()
+      .transform((v) => (v ? v : null))
+      .pipe(z.string().email("Enter a valid email address").nullable()),
+    // Contact number for delivery; may belong to someone else, so it never touches loginPhone.
+    phone: z.string().transform((v, ctx) => {
+      const n = normalizeMobile(v);
+      if (!n) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter a valid 10-digit Indian mobile number" });
+      return n as string;
+    }),
     line1: z.string().min(1),
     line2: z.string().optional().default(""),
     city: z.string().min(1),
@@ -153,6 +169,8 @@ export class CheckoutController {
           }
         }
 
+        if (item.siddh) unitPrice += SIDDH_FEE;
+
         totalAmount += unitPrice * item.quantity;
         couponLines.push({
           productId: item.productId,
@@ -238,7 +256,7 @@ export class CheckoutController {
       const razorpayOrder = await this.razorpay.createOrder({
         amountInPaise: Math.round(finalAmount * 100),
         receipt: order.id,
-        notes: { orderId: order.id, customerEmail: shippingAddress.email },
+        notes: { orderId: order.id, ...(shippingAddress.email ? { customerEmail: shippingAddress.email } : {}) },
       });
 
       await this.prisma.order.update({ where: { id: order.id }, data: { razorpayOrderId: razorpayOrder.id } });

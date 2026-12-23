@@ -1,3 +1,4 @@
+import { SIDDH_FEE } from "../lib/purposes";
 import { Injectable } from "@nestjs/common";
 import type { CategoryType, Coupon, CouponType } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
@@ -60,7 +61,7 @@ export class CouponsService {
   /** Prices a client-supplied cart from the database, then evaluates the coupon. */
   async evaluateForCart(
     rawCode: string,
-    items: { productId: string; variantId: string | null; quantity: number }[]
+    items: { productId: string; variantId: string | null; quantity: number; siddh?: boolean }[]
   ): Promise<CouponResult> {
     const products = await this.prisma.product.findMany({
       where: { id: { in: [...new Set(items.map((i) => i.productId))] }, isActive: true },
@@ -76,6 +77,7 @@ export class CouponsService {
         if (!variant) continue;
         if (variant.priceOverride) unitPrice = Number(variant.priceOverride);
       }
+      if (item.siddh) unitPrice += SIDDH_FEE;
       lines.push({
         productId: product.id,
         variantId: item.variantId,

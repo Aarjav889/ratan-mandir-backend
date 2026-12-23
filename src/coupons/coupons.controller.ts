@@ -14,6 +14,7 @@ const validateSchema = z.object({
         productId: z.string().min(1),
         variantId: z.string().nullable(),
         quantity: z.number().int().positive(),
+        siddh: z.boolean().optional(),
       })
     )
     .default([]),

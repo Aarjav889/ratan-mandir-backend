@@ -62,6 +62,12 @@ model Product {
   gstRate      Decimal      @default(3) @db.Decimal(4, 2)
   // Admin-editable "How to Wear" text; blank falls back to the category default.
   howToWear    String?
+  // Admin-editable copy for the Benefits / Certificate tabs; blank falls back to category defaults.
+  benefits            String?
+  certificateInfo     String?
+  certificateImageUrl String?
+  // "Choose What You Seek" purpose slugs this product is mapped to (see lib/purposes.ts).
+  seeks        String[]     @default([])
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -134,8 +140,14 @@ model AdminUser {
 model Customer {
   id           String   @id @default(cuid())
   name         String
-  email        String   @unique
+  email        String?  @unique
+  // Contact number captured at checkout (may be someone else's). Not used to log in.
   phone        String?
+  // Login mobile, normalised to +91XXXXXXXXXX. Set only by signup or an admin.
+  loginPhone   String?  @unique
+  // Set when the owner proves the number / email with a one-time code.
+  phoneVerifiedAt DateTime?
+  emailVerifiedAt DateTime?
   // Nullable: real authentication (password hashing, OTP, magic-link, etc.)
   // is a follow-up build item — see README "before going live" checklist.
   passwordHash String?
@@ -143,6 +155,28 @@ model Customer {
 
   addresses Address[]
   orders    Order[]
+}
+
+enum OtpChannel {
+  WHATSAPP
+  EMAIL
+}
+
+// One row per code sent. Only a hash of the code is stored.
+model OtpCode {
+  id         String     @id @default(cuid())
+  channel    OtpChannel
+  // +91XXXXXXXXXX for WHATSAPP, lower-cased address for EMAIL.
+  identifier String
+  codeHash   String
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  ip         String?
+  createdAt  DateTime   @default(now())
+
+  @@index([channel, identifier, createdAt])
+  @@index([ip, createdAt])
 }
 
 model Address {
