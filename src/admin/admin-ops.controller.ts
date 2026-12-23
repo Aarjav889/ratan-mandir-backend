@@ -26,6 +26,8 @@ const shippingPatchSchema = z.object({
 
 const categoryPatchSchema = z.object({
   status: z.enum(["LIVE", "COMING_SOON", "INACTIVE"]).optional(),
+  displayName: z.string().trim().max(60).nullable().optional(),
+  description: z.string().trim().max(200).nullable().optional(),
   sortOrder: z.number().int().min(0).max(999).optional(),
 });
 
@@ -161,7 +163,8 @@ export class AdminOpsController {
       );
       return {
         type,
-        name: CATEGORY_NAMES[type],
+        name: cfg?.displayName || CATEGORY_NAMES[type],
+        description: cfg?.description ?? "",
         status: cfg?.status ?? "LIVE",
         sortOrder: cfg?.sortOrder ?? i + 1,
         subCategories: subs.size,

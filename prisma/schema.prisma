@@ -412,7 +412,9 @@ model InvoiceCounter {
 // Admin-controlled display settings for each CategoryType: status and order.
 // A missing row means LIVE at the enum's natural position.
 model CategoryConfig {
-  type      CategoryType   @id
+  type        CategoryType   @id
+  displayName String?
+  description String?
   status    CategoryStatus @default(LIVE)
   sortOrder Int            @default(0)
   updatedAt DateTime       @updatedAt
