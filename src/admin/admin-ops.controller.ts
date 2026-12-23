@@ -4,6 +4,7 @@ import { CategoryType, ShippingStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "../auth/guards";
 import { notFound, parseOrThrow } from "../common/zod";
+import { clearCategoryVisibilityCache } from "../catalog/category-visibility";
 
 const invalid = (what: string) => () => ({ status: 400, body: { error: `Invalid ${what}` } });
 const num = (v: { toString(): string } | null | undefined) => (v ? Number(v.toString()) : 0);
@@ -184,6 +185,7 @@ export class AdminOpsController {
       update: data,
       create: { type: type as CategoryType, ...data },
     });
+    clearCategoryVisibilityCache();
     return { category: cfg };
   }
 
