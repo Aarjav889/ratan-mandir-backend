@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, HttpException, Param, Patch, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpException, Param, Patch, Query, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "../auth/guards";
 import { notFound, parseOrThrow } from "../common/zod";
 import { InvoicesService } from "../invoices/invoices.service";
 import { OrdersService } from "../orders/orders.service";
+import { AdminDashboardService, parsePeriod } from "./admin-dashboard.service";
 import { normalizeMobile } from "../lib/mobile";
 
 const customerLoginSchema = z.object({
@@ -25,33 +26,13 @@ export class AdminOrdersController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly invoices: InvoicesService,
-    private readonly orderService: OrdersService
+    private readonly orderService: OrdersService,
+    private readonly dashboardService: AdminDashboardService
   ) {}
 
   @Get("dashboard")
-  async dashboard() {
-    const [totalProducts, activeProducts, totalOrders, pendingOrders, lowStockVariants, revenueResult] =
-      await Promise.all([
-        this.prisma.product.count(),
-        this.prisma.product.count({ where: { isActive: true } }),
-        this.prisma.order.count(),
-        this.prisma.order.count({ where: { status: "PENDING" } }),
-        this.prisma.productVariant.count({ where: { stock: { lte: 3 } } }),
-        this.prisma.order.aggregate({
-          where: { status: { in: ["PAID", "SHIPPED", "DELIVERED"] } },
-          _sum: { totalAmount: true },
-        }),
-      ]);
-
-    return {
-      totalProducts,
-      activeProducts,
-      inactiveProducts: totalProducts - activeProducts,
-      totalOrders,
-      pendingOrders,
-      lowStockVariants,
-      revenue: revenueResult._sum.totalAmount?.toString() ?? "0",
-    };
+  dashboard(@Query("period") period?: string) {
+    return this.dashboardService.build(parsePeriod(period));
   }
 
   @Get("orders")
