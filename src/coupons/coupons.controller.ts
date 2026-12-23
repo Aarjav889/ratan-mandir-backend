@@ -105,7 +105,26 @@ export class CouponsController {
   @Get("admin/coupons")
   @UseGuards(AdminGuard)
   async list() {
-    return { coupons: await this.prisma.coupon.findMany({ orderBy: { createdAt: "desc" } }) };
+    const [coupons, usage] = await Promise.all([
+      this.prisma.coupon.findMany({ orderBy: { createdAt: "desc" } }),
+      this.prisma.order.groupBy({
+        by: ["couponId"],
+        where: { couponId: { not: null }, status: { in: ["PAID", "SHIPPED", "DELIVERED"] } },
+        _count: { _all: true },
+        _sum: { discountAmount: true, totalAmount: true },
+      }),
+    ]);
+    return {
+      coupons: coupons.map((c) => {
+        const u = usage.find((x) => x.couponId === c.id);
+        return {
+          ...c,
+          usedCount: u?._count._all ?? 0,
+          discountGiven: Number(u?._sum.discountAmount?.toString() ?? 0),
+          salesWithCoupon: Number(u?._sum.totalAmount?.toString() ?? 0),
+        };
+      }),
+    };
   }
 
   @Post("admin/coupons")

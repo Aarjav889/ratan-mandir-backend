@@ -191,52 +191,87 @@ export class AdminOpsController {
     const days = [7, 30, 90, 365].includes(Number(daysParam)) ? Number(daysParam) : 30;
     const since = new Date(Date.now() - days * DAY_MS);
     const paid = { in: ["PAID", "SHIPPED", "DELIVERED"] as ("PAID" | "SHIPPED" | "DELIVERED")[] };
+    const sixMonthsAgo = new Date();
+    sixMonthsAgo.setDate(1);
+    sixMonthsAgo.setHours(0, 0, 0, 0);
+    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
 
-    const [orders, items, customers, invoices, returning] = await Promise.all([
-      this.prisma.order.findMany({ where: { createdAt: { gte: since } }, select: { status: true, totalAmount: true, discountAmount: true, customerId: true } }),
-      this.prisma.orderItem.findMany({
-        where: { order: { status: paid, createdAt: { gte: since } }, isFree: false },
-        select: { quantity: true, priceAtPurchase: true, product: { select: { name: true, categoryType: true } } },
+    const [periodOrders, monthOrders, invoices, buyers, coupons] = await Promise.all([
+      this.prisma.order.findMany({
+        where: { status: paid, createdAt: { gte: since } },
+        select: {
+          totalAmount: true,
+          customerId: true,
+          createdAt: true,
+          customer: { select: { name: true } },
+          shippingAddress: { select: { state: true } },
+        },
       }),
-      this.prisma.customer.count({ where: { createdAt: { gte: since } } }),
-      this.prisma.invoice.aggregate({ where: { issuedAt: { gte: since } }, _sum: { taxAmount: true, taxableValue: true }, _count: { _all: true } }),
+      this.prisma.order.findMany({ where: { status: paid, createdAt: { gte: sixMonthsAgo } }, select: { totalAmount: true, createdAt: true } }),
+      this.prisma.invoice.findMany({ where: { issuedAt: { gte: since } }, select: { isInterState: true, taxAmount: true, taxableValue: true, grandTotal: true } }),
       this.prisma.order.groupBy({ by: ["customerId"], where: { status: paid, customerId: { not: null } }, _count: { _all: true } }),
+      this.prisma.coupon.findMany({ select: { id: true, code: true } }),
     ]);
 
-    const paidOrders = orders.filter((o) => o.status !== "PENDING" && o.status !== "CANCELLED");
-    const revenue = paidOrders.reduce((s, o) => s + num(o.totalAmount), 0);
-    const discounts = paidOrders.reduce((s, o) => s + num(o.discountAmount), 0);
-    const cancelled = orders.filter((o) => o.status === "CANCELLED").length;
+    const couponUsage = await this.prisma.order.groupBy({
+      by: ["couponId"],
+      where: { status: paid, couponId: { not: null }, createdAt: { gte: since } },
+      _count: { _all: true },
+      _sum: { discountAmount: true, totalAmount: true },
+    });
 
-    const byProduct = new Map<string, { name: string; sold: number; revenue: number }>();
-    const byCategory = new Map<string, number>();
-    for (const i of items) {
-      const total = num(i.priceAtPurchase) * i.quantity;
-      const p = byProduct.get(i.product.name) ?? { name: i.product.name, sold: 0, revenue: 0 };
-      p.sold += i.quantity;
-      p.revenue += total;
-      byProduct.set(i.product.name, p);
-      byCategory.set(i.product.categoryType, (byCategory.get(i.product.categoryType) ?? 0) + total);
+    // Monthly sales, oldest first, last 6 calendar months.
+    const months = Array.from({ length: 6 }, (_, i) => {
+      const d = new Date(sixMonthsAgo);
+      d.setMonth(d.getMonth() + i);
+      return { key: `${d.getFullYear()}-${d.getMonth()}`, label: d.toLocaleString("en-IN", { month: "short" }), total: 0 };
+    });
+    for (const o of monthOrders) {
+      const m = months.find((x) => x.key === `${o.createdAt.getFullYear()}-${o.createdAt.getMonth()}`);
+      if (m) m.total += num(o.totalAmount);
     }
+
+    const byState = new Map<string, number>();
+    const byCustomer = new Map<string, { name: string; orders: number; spent: number; last: Date }>();
+    for (const o of periodOrders) {
+      const st = o.shippingAddress?.state ?? "Unknown";
+      byState.set(st, (byState.get(st) ?? 0) + num(o.totalAmount));
+      if (o.customerId) {
+        const c = byCustomer.get(o.customerId) ?? { name: o.customer?.name ?? "Customer", orders: 0, spent: 0, last: o.createdAt };
+        c.orders += 1;
+        c.spent += num(o.totalAmount);
+        if (o.createdAt > c.last) c.last = o.createdAt;
+        byCustomer.set(o.customerId, c);
+      }
+    }
+
+    const sum = (arr: { toString(): string }[]) => arr.reduce<number>((s, v) => s + num(v), 0);
+    const igst = sum(invoices.filter((i) => i.isInterState).map((i) => i.taxAmount));
+    const gstTotal = sum(invoices.map((i) => i.taxAmount));
+    const repeat = buyers.filter((b) => b._count._all > 1).length;
 
     return {
       days,
-      revenue,
-      orders: orders.length,
-      paidOrders: paidOrders.length,
-      cancelledOrders: cancelled,
-      avgOrder: paidOrders.length ? Math.round(revenue / paidOrders.length) : 0,
-      discounts,
-      newCustomers: customers,
-      repeatCustomers: returning.filter((r) => r._count._all > 1).length,
-      totalBuyers: returning.length,
-      gst: {
-        invoices: invoices._count._all,
-        taxableValue: num(invoices._sum.taxableValue),
-        taxAmount: num(invoices._sum.taxAmount),
-      },
-      topProducts: [...byProduct.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 10),
-      byCategory: [...byCategory.entries()].map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total),
+      invoiceTotal: sum(invoices.map((i) => i.grandTotal)),
+      taxableValue: sum(invoices.map((i) => i.taxableValue)),
+      gstTotal,
+      igst,
+      cgstSgst: gstTotal - igst,
+      repeatPercent: buyers.length ? Math.round((repeat / buyers.length) * 100) : 0,
+      monthlySales: months.map(({ label, total }) => ({ label, total })),
+      salesByState: [...byState.entries()].map(([state, total]) => ({ state, total })).sort((a, b) => b.total - a.total).slice(0, 8),
+      topCustomers: [...byCustomer.values()]
+        .sort((a, b) => b.spent - a.spent)
+        .slice(0, 5)
+        .map((c) => ({ name: c.name, orders: c.orders, spent: c.spent, lastOrderAt: c.last.toISOString() })),
+      couponResults: couponUsage
+        .map((u) => ({
+          code: coupons.find((c) => c.id === u.couponId)?.code ?? "Deleted coupon",
+          used: u._count._all,
+          discountGiven: num(u._sum.discountAmount),
+          sales: num(u._sum.totalAmount),
+        }))
+        .sort((a, b) => b.sales - a.sales),
     };
   }
 }
