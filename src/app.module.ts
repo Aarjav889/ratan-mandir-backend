@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { PrismaModule } from "./prisma/prisma.module";
 import { AuthModule } from "./auth/auth.module";
 import { AccountModule } from "./account/account.module";
+import { OtpModule } from "./otp/otp.module";
 import { AdminModule } from "./admin/admin.module";
 import { CatalogModule } from "./catalog/catalog.module";
 import { CouponsModule } from "./coupons/coupons.module";
@@ -19,6 +20,7 @@ import { DeliveryModule } from "./delivery/delivery.module";
     PrismaModule,
     AuthModule,
     AccountModule,
+    OtpModule,
     AdminModule,
     CatalogModule,
     CouponsModule,

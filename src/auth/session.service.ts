@@ -7,7 +7,7 @@ export const ADMIN_MAX_AGE = 60 * 60 * 24 * 7;
 export const CUSTOMER_MAX_AGE = 60 * 60 * 24 * 30;
 
 export type AdminSessionPayload = { role: "admin"; adminId: string; email: string };
-export type CustomerSessionPayload = { role: "customer"; customerId: string; email: string };
+export type CustomerSessionPayload = { role: "customer"; customerId: string; email?: string };
 export type SessionPayload = AdminSessionPayload | CustomerSessionPayload;
 
 @Injectable()
@@ -44,8 +44,13 @@ export class SessionService {
       if (payload.role === "admin" && typeof payload.adminId === "string" && typeof payload.email === "string") {
         return { role: "admin", adminId: payload.adminId, email: payload.email };
       }
-      if (payload.role === "customer" && typeof payload.customerId === "string" && typeof payload.email === "string") {
-        return { role: "customer", customerId: payload.customerId, email: payload.email };
+      if (payload.role === "customer" && typeof payload.customerId === "string") {
+        // Tokens issued before phone login carry an email; new ones only have customerId.
+        return {
+          role: "customer",
+          customerId: payload.customerId,
+          ...(typeof payload.email === "string" ? { email: payload.email } : {}),
+        };
       }
       return null;
     } catch {

@@ -5,6 +5,15 @@ import { AdminGuard } from "../auth/guards";
 import { notFound, parseOrThrow } from "../common/zod";
 import { InvoicesService } from "../invoices/invoices.service";
 import { OrdersService } from "../orders/orders.service";
+import { normalizeMobile } from "../lib/mobile";
+
+const customerLoginSchema = z.object({
+  mobile: z.string().transform((v, ctx) => {
+    const n = normalizeMobile(v);
+    if (!n) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter a valid 10-digit Indian mobile number" });
+    return n as string;
+  }),
+});
 
 const statusSchema = z.object({
   status: z.enum(["PENDING", "PAID", "SHIPPED", "DELIVERED", "CANCELLED"]),
@@ -104,11 +113,33 @@ export class AdminOrdersController {
         name: c.name,
         email: c.email,
         phone: c.phone,
+        loginPhone: c.loginPhone,
         createdAt: c.createdAt,
         orderCount: c._count.orders,
         totalSpent: c.orders.reduce((sum, o) => sum + Number(o.totalAmount), 0),
       })),
     };
+  }
+
+  // Lets support fix an account's login mobile (customer then logs in with a WhatsApp code).
+  @Patch("customers/:id/login")
+  async setCustomerLogin(@Param("id") id: string, @Body() body: unknown) {
+    const { mobile } = parseOrThrow(customerLoginSchema, body, (e) => ({
+      status: 400,
+      body: { error: e.issues[0]?.message ?? "Invalid details" },
+    }));
+    const customer = await this.prisma.customer.findUnique({ where: { id }, select: { id: true } });
+    if (!customer) throw notFound("Customer");
+    const taken = await this.prisma.customer.findUnique({ where: { loginPhone: mobile }, select: { id: true } });
+    if (taken && taken.id !== id) {
+      throw new HttpException({ error: "That mobile number is already used by another customer." }, 409);
+    }
+    const updated = await this.prisma.customer.update({
+      where: { id },
+      data: { loginPhone: mobile },
+      select: { id: true, loginPhone: true },
+    });
+    return { customer: updated };
   }
 
   @Get("reviews")

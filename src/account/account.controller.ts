@@ -1,84 +1,148 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards, HttpException } from "@nestjs/common";
 import type { Response } from "express";
+import { OtpChannel } from "@prisma/client";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
-import { PasswordService } from "../auth/password.service";
 import { CUSTOMER_COOKIE, CUSTOMER_MAX_AGE, SessionService } from "../auth/session.service";
 import { AuthedRequest, CustomerGuard } from "../auth/guards";
 import { clearSessionCookie, setSessionCookie } from "../common/cookies";
 import { parseOrThrow } from "../common/zod";
+import { OtpService, normalizeIdentifier } from "../otp/otp.service";
 
-const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
+const channelSchema = z.enum(["whatsapp", "email"]).transform((c) => (c === "whatsapp" ? OtpChannel.WHATSAPP : OtpChannel.EMAIL));
 
-const signupSchema = z.object({
-  name: z.string().min(1),
-  email: z.string().email(),
-  phone: z.string().optional(),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+const sendSchema = z.object({ channel: channelSchema, identifier: z.string().min(1) });
+const verifySchema = sendSchema.extend({
+  code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code"),
+  name: z.string().trim().max(100).optional(),
 });
 
-const forgotSchema = z
-  .object({
-    email: z.string().email(),
-    phone: z.string().min(6),
-    newPassword: z.string().min(8, "Password must be at least 8 characters"),
-    confirmPassword: z.string().min(1),
-  })
-  .refine((d) => d.newPassword === d.confirmPassword, {
-    message: "Passwords do not match",
-    path: ["confirmPassword"],
-  });
+type SessionCustomer = { id: string; name: string; email: string | null; loginPhone: string | null };
 
-// No email provider is configured, so identity is verified with the email +
-// phone number captured at checkout instead of an emailed reset link.
-const normalizePhone = (phone: string) => phone.replace(/\D/g, "");
+const BAD_IDENTIFIER = (channel: OtpChannel) =>
+  new HttpException(
+    { error: channel === "WHATSAPP" ? "Enter a valid 10-digit Indian mobile number" : "Enter a valid email address" },
+    400
+  );
+
+function clientIp(req: AuthedRequest): string | null {
+  const fwd = req.headers["x-forwarded-for"];
+  const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
+  return first || req.ip || null;
+}
 
 @Controller("account")
 export class AccountController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly passwords: PasswordService,
-    private readonly sessions: SessionService
+    private readonly sessions: SessionService,
+    private readonly otp: OtpService
   ) {}
 
-  private async startSession(res: Response, customer: { id: string; name: string; email: string }) {
-    const token = await this.sessions.signCustomer({ customerId: customer.id, email: customer.email });
+  private async startSession(res: Response, customer: SessionCustomer) {
+    const token = await this.sessions.signCustomer({ customerId: customer.id });
     setSessionCookie(res, CUSTOMER_COOKIE, token, CUSTOMER_MAX_AGE);
-    return { customer: { id: customer.id, name: customer.name, email: customer.email } };
+    return {
+      customer: { id: customer.id, name: customer.name, email: customer.email, loginPhone: customer.loginPhone },
+    };
   }
 
-  @Post("login")
-  @HttpCode(200)
-  async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
-    const INVALID = { error: "Invalid email or password" };
-    const { email, password } = parseOrThrow(loginSchema, body, () => ({ status: 401, body: INVALID }));
-
-    const customer = await this.prisma.customer.findUnique({ where: { email } });
-    // Generic failure for unknown email, no password set yet, or wrong password.
-    if (!customer?.passwordHash || !(await this.passwords.verify(password, customer.passwordHash))) {
-      throw new HttpException(INVALID, 401);
-    }
-    return this.startSession(res, customer);
-  }
-
-  @Post("signup")
-  async signup(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
-    const { name, email, phone, password } = parseOrThrow(signupSchema, body, (e) => ({
+  private parse<S extends z.ZodTypeAny>(schema: S, body: unknown): z.infer<S> {
+    return parseOrThrow(schema, body, (e) => ({
       status: 400,
-      body: { error: "Invalid signup details", details: e.flatten() },
+      body: { error: e.issues[0]?.message ?? "Invalid request" },
     }));
+  }
 
-    const existing = await this.prisma.customer.findUnique({ where: { email } });
-    if (existing) {
-      throw new HttpException(
-        { error: "An account with this email already exists. Please log in instead." },
-        409
-      );
+  private customerBy(channel: OtpChannel, identifier: string) {
+    return channel === "WHATSAPP"
+      ? this.prisma.customer.findUnique({ where: { loginPhone: identifier } })
+      : this.prisma.customer.findUnique({ where: { email: identifier } });
+  }
+
+  /** Log in or sign up: sends a code to a WhatsApp number or an email address. */
+  @Post("send-otp")
+  @HttpCode(200)
+  async sendOtp(@Body() body: unknown, @Req() req: AuthedRequest) {
+    const { channel, identifier: raw } = this.parse(sendSchema, body);
+    const identifier = normalizeIdentifier(channel, raw);
+    if (!identifier) throw BAD_IDENTIFIER(channel);
+    // Same response whether or not an account exists.
+    return this.otp.send(channel, identifier, clientIp(req));
+  }
+
+  @Post("verify-otp")
+  @HttpCode(200)
+  async verifyOtp(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const { channel, identifier: raw, code, name } = this.parse(verifySchema, body);
+    const identifier = normalizeIdentifier(channel, raw);
+    if (!identifier) throw BAD_IDENTIFIER(channel);
+
+    await this.otp.verify(channel, identifier, code);
+
+    const now = new Date();
+    const verified = channel === "WHATSAPP" ? { phoneVerifiedAt: now } : { emailVerifiedAt: now };
+    let customer = await this.customerBy(channel, identifier);
+    if (customer) {
+      customer = await this.prisma.customer.update({ where: { id: customer.id }, data: verified });
+    } else {
+      try {
+        customer = await this.prisma.customer.create({
+          data:
+            channel === "WHATSAPP"
+              ? { name: name || "Customer", phone: identifier, loginPhone: identifier, ...verified }
+              : { name: name || "Customer", email: identifier, ...verified },
+        });
+      } catch (error) {
+        if ((error as { code?: string })?.code !== "P2002") throw error;
+        customer = await this.customerBy(channel, identifier); // lost a race with another verify
+        if (!customer) throw error;
+      }
     }
-
-    const passwordHash = await this.passwords.hash(password);
-    const customer = await this.prisma.customer.create({ data: { name, email, phone, passwordHash } });
     return this.startSession(res, customer);
+  }
+
+  /** Logged in: add the other login method (or change it) after proving ownership. */
+  @Post("link/send-otp")
+  @HttpCode(200)
+  @UseGuards(CustomerGuard)
+  async linkSend(@Body() body: unknown, @Req() req: AuthedRequest) {
+    const { channel, identifier: raw } = this.parse(sendSchema, body);
+    const identifier = normalizeIdentifier(channel, raw);
+    if (!identifier) throw BAD_IDENTIFIER(channel);
+    const owner = await this.customerBy(channel, identifier);
+    if (owner && owner.id !== req.customer!.customerId) {
+      throw new HttpException({ error: "This number or email is already used by another account." }, 409);
+    }
+    return this.otp.send(channel, identifier, clientIp(req));
+  }
+
+  @Post("link/verify-otp")
+  @HttpCode(200)
+  @UseGuards(CustomerGuard)
+  async linkVerify(@Body() body: unknown, @Req() req: AuthedRequest) {
+    const { channel, identifier: raw, code } = this.parse(verifySchema, body);
+    const identifier = normalizeIdentifier(channel, raw);
+    if (!identifier) throw BAD_IDENTIFIER(channel);
+    await this.otp.verify(channel, identifier, code);
+
+    const now = new Date();
+    try {
+      const customer = await this.prisma.customer.update({
+        where: { id: req.customer!.customerId },
+        data:
+          channel === "WHATSAPP"
+            ? { loginPhone: identifier, phoneVerifiedAt: now }
+            : { email: identifier, emailVerifiedAt: now },
+        select: { id: true, name: true, email: true, loginPhone: true },
+      });
+      return { customer };
+    } catch (error) {
+      if ((error as { code?: string })?.code === "P2002") {
+        throw new HttpException({ error: "This number or email is already used by another account." }, 409);
+      }
+      throw error;
+    }
   }
 
   @Post("logout")
@@ -86,24 +150,6 @@ export class AccountController {
   logout(@Res({ passthrough: true }) res: Response) {
     clearSessionCookie(res, CUSTOMER_COOKIE);
     return { ok: true };
-  }
-
-  @Post("forgot-password")
-  @HttpCode(200)
-  async forgotPassword(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
-    const { email, phone, newPassword } = parseOrThrow(forgotSchema, body, (e) => ({
-      status: 400,
-      body: { error: e.issues[0]?.message ?? "Invalid request", details: e.flatten() },
-    }));
-
-    const customer = await this.prisma.customer.findUnique({ where: { email } });
-    if (!customer?.phone || normalizePhone(customer.phone) !== normalizePhone(phone)) {
-      throw new HttpException({ error: "No account found with that email and phone number." }, 401);
-    }
-
-    const passwordHash = await this.passwords.hash(newPassword);
-    const updated = await this.prisma.customer.update({ where: { id: customer.id }, data: { passwordHash } });
-    return this.startSession(res, updated);
   }
 
   // Not guarded: returns { customer: null } when logged out (AuthContext relies on that).
@@ -116,7 +162,7 @@ export class AccountController {
 
       const customer = await this.prisma.customer.findUnique({
         where: { id: session.customerId },
-        select: { id: true, name: true, email: true },
+        select: { id: true, name: true, email: true, loginPhone: true },
       });
       return { customer };
     } catch (error) {

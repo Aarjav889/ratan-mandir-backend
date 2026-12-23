@@ -40,8 +40,8 @@ export class CatalogController {
   }
 
   @Get("catalog/rudraksha")
-  rudraksha() {
-    return this.catalog.rudraksha();
+  rudraksha(@Query("seek") seek?: string) {
+    return this.catalog.rudraksha(seek);
   }
 
   @Get("catalog/rudraksha/mukhi")
@@ -50,23 +50,30 @@ export class CatalogController {
   }
 
   @Get("catalog/rudraksha/varieties/:slug")
-  async rudrakshaVariety(@Param("slug") slug: string) {
-    const data = await this.catalog.rudrakshaVariety(slug);
+  async rudrakshaVariety(@Param("slug") slug: string, @Query("seek") seek?: string) {
+    const data = await this.catalog.rudrakshaVariety(slug, seek);
     if (!data) throw notFound("Variety");
     return data;
   }
 
   @Get("catalog/mukhi/:n")
-  async mukhi(@Param("n") n: string) {
+  async mukhi(@Param("n") n: string, @Query("seek") seek?: string) {
     const mukhiNumber = parseInt(n, 10);
     if (Number.isNaN(mukhiNumber) || mukhiNumber < 1 || mukhiNumber > MAX_MUKHI) throw notFound("Mukhi");
-    return this.catalog.mukhi(mukhiNumber);
+    return this.catalog.mukhi(mukhiNumber, seek);
   }
 
   @Get("catalog/categories/:category/varieties/:variety")
-  async categoryVariety(@Param("category") category: string, @Param("variety") variety: string) {
-    const data = await this.catalog.categoryVariety(category, variety);
+  async categoryVariety(@Param("category") category: string, @Param("variety") variety: string, @Query("seek") seek?: string) {
+    const data = await this.catalog.categoryVariety(category, variety, seek);
     if (!data) throw notFound("Variety");
+    return data;
+  }
+
+  @Get("catalog/seek/:slug")
+  async seek(@Param("slug") slug: string) {
+    const data = await this.catalog.seek(slug);
+    if (!data) throw notFound("Purpose");
     return data;
   }
 
