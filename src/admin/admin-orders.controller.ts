@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, HttpException, Param, Patch, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpException, Param, Patch, Query, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "../auth/guards";
 import { notFound, parseOrThrow } from "../common/zod";
 import { InvoicesService } from "../invoices/invoices.service";
 import { OrdersService } from "../orders/orders.service";
+import { AdminDashboardService, parsePeriod } from "./admin-dashboard.service";
 import { normalizeMobile } from "../lib/mobile";
 
 const customerLoginSchema = z.object({
@@ -25,33 +26,13 @@ export class AdminOrdersController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly invoices: InvoicesService,
-    private readonly orderService: OrdersService
+    private readonly orderService: OrdersService,
+    private readonly dashboardService: AdminDashboardService
   ) {}
 
   @Get("dashboard")
-  async dashboard() {
-    const [totalProducts, activeProducts, totalOrders, pendingOrders, lowStockVariants, revenueResult] =
-      await Promise.all([
-        this.prisma.product.count(),
-        this.prisma.product.count({ where: { isActive: true } }),
-        this.prisma.order.count(),
-        this.prisma.order.count({ where: { status: "PENDING" } }),
-        this.prisma.productVariant.count({ where: { stock: { lte: 3 } } }),
-        this.prisma.order.aggregate({
-          where: { status: { in: ["PAID", "SHIPPED", "DELIVERED"] } },
-          _sum: { totalAmount: true },
-        }),
-      ]);
-
-    return {
-      totalProducts,
-      activeProducts,
-      inactiveProducts: totalProducts - activeProducts,
-      totalOrders,
-      pendingOrders,
-      lowStockVariants,
-      revenue: revenueResult._sum.totalAmount?.toString() ?? "0",
-    };
+  dashboard(@Query("period") period?: string) {
+    return this.dashboardService.build(parsePeriod(period));
   }
 
   @Get("orders")
@@ -103,21 +84,50 @@ export class AdminOrdersController {
   @Get("customers")
   async customers() {
     const customers = await this.prisma.customer.findMany({
-      include: { orders: { select: { totalAmount: true } }, _count: { select: { orders: true } } },
+      include: {
+        orders: {
+          select: {
+            id: true,
+            orderNumber: true,
+            status: true,
+            totalAmount: true,
+            createdAt: true,
+            shippingAddress: { select: { city: true } },
+            items: { select: { quantity: true, priceAtPurchase: true, product: { select: { categoryType: true } } } },
+          },
+          orderBy: { createdAt: "desc" },
+        },
+      },
       orderBy: { createdAt: "desc" },
     });
 
     return {
-      customers: customers.map((c) => ({
-        id: c.id,
-        name: c.name,
-        email: c.email,
-        phone: c.phone,
-        loginPhone: c.loginPhone,
-        createdAt: c.createdAt,
-        orderCount: c._count.orders,
-        totalSpent: c.orders.reduce((sum, o) => sum + Number(o.totalAmount), 0),
-      })),
+      customers: customers.map((c) => {
+        const byCategory = new Map<string, number>();
+        for (const o of c.orders) {
+          if (o.status === "PENDING" || o.status === "CANCELLED") continue;
+          for (const i of o.items) {
+            byCategory.set(i.product.categoryType, (byCategory.get(i.product.categoryType) ?? 0) + Number(i.priceAtPurchase) * i.quantity);
+          }
+        }
+        return {
+          id: c.id,
+          name: c.name,
+          email: c.email,
+          phone: c.phone,
+          loginPhone: c.loginPhone,
+          createdAt: c.createdAt,
+          orderCount: c.orders.length,
+          totalSpent: c.orders.reduce((sum, o) => sum + Number(o.totalAmount), 0),
+          lastOrderAt: c.orders[0]?.createdAt ?? null,
+          city: c.orders.find((o) => o.shippingAddress)?.shippingAddress?.city ?? null,
+          topCategories: [...byCategory.entries()]
+            .map(([category, total]) => ({ category, total }))
+            .sort((x, y) => y.total - x.total)
+            .slice(0, 3),
+          recentOrders: c.orders.slice(0, 3).map((o) => ({ id: o.id, orderNumber: o.orderNumber, status: o.status })),
+        };
+      }),
     };
   }
 

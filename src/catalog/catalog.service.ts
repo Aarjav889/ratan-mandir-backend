@@ -6,6 +6,8 @@ import { getMegaMenuPreview, MegaMenuPreview } from "./mega-menu-preview";
 import { CATEGORY_VARIETIES } from "../lib/categoryVarieties";
 import { RUDRAKSHA_VARIETIES } from "../lib/rudrakshaVarieties";
 import { PURPOSES } from "../lib/purposes";
+import { categoryStatusMap, unavailableCategoryTypes } from "./category-visibility";
+import { CATEGORY_TYPE_TO_TAXONOMY_SLUG } from "./mega-menu-preview";
 
 // Words that name a whole category. A query containing one of these returns
 // only that category (so "rudraksha" no longer pulls in energy stones whose
@@ -98,7 +100,7 @@ export class CatalogService {
     const products = await this.prisma.product.findMany({
       // AND (not spread): a spread would overwrite the caller's own categoryType filter,
       // making e.g. /shop/rudraksha list every category.
-      where: { AND: [where, { isActive: true, categoryType: { not: "GEMSTONE" } }] },
+      where: { AND: [where, { isActive: true, categoryType: { notIn: await unavailableCategoryTypes(this.prisma) } }] },
       include: CARD_INCLUDE,
       orderBy: extra.orderBy ?? { createdAt: "desc" },
       take: extra.take,
@@ -108,6 +110,7 @@ export class CatalogService {
   }
 
   private async stockedMukhis(): Promise<number[]> {
+    if ((await unavailableCategoryTypes(this.prisma)).includes("RUDRAKSHA")) return [];
     const rows = await this.prisma.product.findMany({
       where: { categoryType: "RUDRAKSHA", mukhiNumber: { not: null }, isActive: true },
       distinct: ["mukhiNumber"],
@@ -119,7 +122,7 @@ export class CatalogService {
   /** Purposes mapped to at least one product in `where` (unfiltered), in canonical order. */
   private async availableSeeks(where: Prisma.ProductWhereInput): Promise<string[]> {
     const rows = await this.prisma.product.findMany({
-      where: { AND: [where, { isActive: true, categoryType: { not: "GEMSTONE" } }] },
+      where: { AND: [where, { isActive: true, categoryType: { notIn: await unavailableCategoryTypes(this.prisma) } }] },
       select: { seeks: true },
     });
     const present = new Set(rows.flatMap((r) => r.seeks));
@@ -144,7 +147,7 @@ export class CatalogService {
         reviews: { orderBy: { createdAt: "desc" } },
       },
     });
-    if (!product || !product.isActive || product.categoryType === "GEMSTONE") return null;
+    if (!product || !product.isActive || (await unavailableCategoryTypes(this.prisma)).includes(product.categoryType)) return null;
 
     const related = await this.cards(
       {
@@ -173,7 +176,7 @@ export class CatalogService {
     const products = await this.prisma.product.findMany({
       where: {
         isActive: true,
-        categoryType: { not: "GEMSTONE" },
+        categoryType: { notIn: await unavailableCategoryTypes(this.prisma) },
         ...textWhere(q),
       },
       include: { images: { orderBy: { position: "asc" }, take: 1 } },
@@ -256,7 +259,7 @@ export class CatalogService {
 
   async sitemap() {
     const [products, mukhiNumbers] = await Promise.all([
-      this.prisma.product.findMany({ where: { isActive: true, categoryType: { not: "GEMSTONE" } }, select: { slug: true, updatedAt: true } }),
+      this.prisma.product.findMany({ where: { isActive: true, categoryType: { notIn: await unavailableCategoryTypes(this.prisma) } }, select: { slug: true, updatedAt: true } }),
       // Only mukhi pages with real products — thin/empty pages hurt SEO.
       this.stockedMukhis(),
     ]);
@@ -277,5 +280,16 @@ export class CatalogService {
       this.megaMenuCache = { at: now, value: await getMegaMenuPreview(this.prisma) };
     }
     return { preview: this.megaMenuCache.value };
+  }
+
+  /** Admin-controlled status per storefront category slug, for navigation. */
+  async categoryStatuses() {
+    const map = await categoryStatusMap(this.prisma);
+    const out: Record<string, "LIVE" | "COMING_SOON" | "INACTIVE"> = {};
+    for (const [type, slug] of Object.entries(CATEGORY_TYPE_TO_TAXONOMY_SLUG)) {
+      if (type === "GEMSTONE") continue;
+      out[slug] = map.get(type as CategoryType) ?? "LIVE";
+    }
+    return out;
   }
 }

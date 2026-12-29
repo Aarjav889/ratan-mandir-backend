@@ -29,6 +29,21 @@ enum CouponType {
   FREE_GIFT    // enough eligible items -> a chosen product is added free
 }
 
+enum ShippingStatus {
+  PICKUP_PENDING
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  DELIVERY_FAILED
+  RETURNING
+}
+
+enum CategoryStatus {
+  LIVE
+  COMING_SOON
+  INACTIVE
+}
+
 enum OrderStatus {
   PENDING
   PAID
@@ -215,11 +230,20 @@ model Order {
   buyerGstin        String?
   createdAt         DateTime    @default(now())
 
+  // Courier tracking, filled by the courier webhook or by hand from the admin
+  // Shipping page. Null until the parcel is booked.
+  courier            String?
+  awb                String?
+  shippingStatus     ShippingStatus?
+  shippingNote       String?
+  shippingUpdatedAt  DateTime?
+
   items   OrderItem[]
   invoice Invoice?
 
   @@index([customerId])
   @@index([status])
+  @@index([awb])
 }
 
 model Coupon {
@@ -383,4 +407,15 @@ model Pincode {
 model InvoiceCounter {
   financialYear String @id
   lastNumber    Int    @default(0)
+}
+
+// Admin-controlled display settings for each CategoryType: status and order.
+// A missing row means LIVE at the enum's natural position.
+model CategoryConfig {
+  type        CategoryType   @id
+  displayName String?
+  description String?
+  status    CategoryStatus @default(LIVE)
+  sortOrder Int            @default(0)
+  updatedAt DateTime       @updatedAt
 }

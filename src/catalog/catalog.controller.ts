@@ -22,6 +22,11 @@ export class CatalogController {
 
   // ---- Read endpoints that replace direct Prisma access in pages ----
 
+  @Get("catalog/category-status")
+  categoryStatus() {
+    return this.catalog.categoryStatuses();
+  }
+
   @Get("catalog/home")
   home() {
     return this.catalog.home();

@@ -2,6 +2,7 @@ import type { CategoryType, Prisma } from "@prisma/client";
 import type { PrismaService } from "../prisma/prisma.service";
 import { RUDRAKSHA_VARIETIES } from "../lib/rudrakshaVarieties";
 import { CATEGORY_VARIETIES } from "../lib/categoryVarieties";
+import { unavailableCategoryTypes } from "./category-visibility";
 
 export interface MenuPreviewProduct {
   slug: string;
@@ -14,7 +15,7 @@ export interface MenuPreviewProduct {
 export type MegaMenuPreview = Record<string, MenuPreviewProduct[]>;
 
 // Maps each CategoryType to its CategoryTaxonomyItem.slug (frontend taxonomy).
-const CATEGORY_TYPE_TO_TAXONOMY_SLUG: Record<CategoryType, string> = {
+export const CATEGORY_TYPE_TO_TAXONOMY_SLUG: Record<CategoryType, string> = {
   RUDRAKSHA: "rudraksha",
   GEMSTONE: "gemstones", // legacy; hidden from the storefront
   ENERGY_STONE: "energy-stones",
@@ -33,7 +34,7 @@ async function buildVarietyPreview(
   where: Prisma.ProductWhereInput
 ): Promise<MenuPreviewProduct[]> {
   const products = await prisma.product.findMany({
-    where: { isActive: true, ...where },
+    where: { AND: [{ isActive: true, categoryType: { notIn: await unavailableCategoryTypes(prisma) } }, where] },
     include: { images: { orderBy: { position: "asc" }, take: 1 } },
     orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
     take: PREVIEW_COUNT_PER_VARIETY,
@@ -51,7 +52,7 @@ export async function getMegaMenuPreview(prisma: PrismaService): Promise<MegaMen
   const preview: MegaMenuPreview = {};
 
   const products = await prisma.product.findMany({
-    where: { isActive: true, categoryType: { not: "GEMSTONE" } },
+    where: { isActive: true, categoryType: { notIn: await unavailableCategoryTypes(prisma) } },
     include: { images: { orderBy: { position: "asc" }, take: 1 } },
     orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
   });
