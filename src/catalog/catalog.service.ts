@@ -1,12 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import type { CategoryType, Prisma } from "@prisma/client";
+import { notFound } from "../common/zod";
 import { PrismaService } from "../prisma/prisma.service";
 import { RatingsService, RatingSummary } from "./ratings.service";
 import { getMegaMenuPreview, MegaMenuPreview } from "./mega-menu-preview";
 import { CATEGORY_VARIETIES } from "../lib/categoryVarieties";
 import { RUDRAKSHA_VARIETIES } from "../lib/rudrakshaVarieties";
 import { PURPOSES } from "../lib/purposes";
-import { categoryStatusMap, unavailableCategoryTypes } from "./category-visibility";
+import { categoryStatusMap, visibleProductWhere } from "./category-visibility";
 import { CATEGORY_TYPE_TO_TAXONOMY_SLUG } from "./mega-menu-preview";
 
 // Words that name a whole category. A query containing one of these returns
@@ -100,7 +101,7 @@ export class CatalogService {
     const products = await this.prisma.product.findMany({
       // AND (not spread): a spread would overwrite the caller's own categoryType filter,
       // making e.g. /shop/rudraksha list every category.
-      where: { AND: [where, { isActive: true, categoryType: { notIn: await unavailableCategoryTypes(this.prisma) } }] },
+      where: { AND: [where, { isActive: true }, await visibleProductWhere(this.prisma)] },
       include: CARD_INCLUDE,
       orderBy: extra.orderBy ?? { createdAt: "desc" },
       take: extra.take,
@@ -110,9 +111,8 @@ export class CatalogService {
   }
 
   private async stockedMukhis(): Promise<number[]> {
-    if ((await unavailableCategoryTypes(this.prisma)).includes("RUDRAKSHA")) return [];
     const rows = await this.prisma.product.findMany({
-      where: { categoryType: "RUDRAKSHA", mukhiNumber: { not: null }, isActive: true },
+      where: { AND: [{ categoryType: "RUDRAKSHA", mukhiNumber: { not: null }, isActive: true }, await visibleProductWhere(this.prisma)] },
       distinct: ["mukhiNumber"],
       select: { mukhiNumber: true },
     });
@@ -122,7 +122,7 @@ export class CatalogService {
   /** Purposes mapped to at least one product in `where` (unfiltered), in canonical order. */
   private async availableSeeks(where: Prisma.ProductWhereInput): Promise<string[]> {
     const rows = await this.prisma.product.findMany({
-      where: { AND: [where, { isActive: true, categoryType: { notIn: await unavailableCategoryTypes(this.prisma) } }] },
+      where: { AND: [where, { isActive: true }, await visibleProductWhere(this.prisma)] },
       select: { seeks: true },
     });
     const present = new Set(rows.flatMap((r) => r.seeks));
@@ -139,22 +139,24 @@ export class CatalogService {
   }
 
   async product(slug: string) {
-    const product = await this.prisma.product.findUnique({
-      where: { slug },
+    const product = await this.prisma.product.findFirst({
+      where: { AND: [{ slug }, await visibleProductWhere(this.prisma)] },
       include: {
         images: { orderBy: { position: "asc" } },
         variants: true,
         reviews: { orderBy: { createdAt: "desc" } },
       },
     });
-    if (!product || !product.isActive || (await unavailableCategoryTypes(this.prisma)).includes(product.categoryType)) return null;
+    if (!product || !product.isActive) return null;
 
     const related = await this.cards(
       {
         id: { not: product.id },
         OR: [
           product.mukhiNumber ? { mukhiNumber: product.mukhiNumber } : undefined,
-          { categoryType: product.categoryType },
+          product.categoryType === "CUSTOM" && product.customCategoryId
+            ? { customCategoryId: product.customCategoryId }
+            : { categoryType: product.categoryType },
         ].filter(Boolean) as Prisma.ProductWhereInput[],
       },
       { take: 4, orderBy: undefined }
@@ -175,9 +177,7 @@ export class CatalogService {
 
     const products = await this.prisma.product.findMany({
       where: {
-        isActive: true,
-        categoryType: { notIn: await unavailableCategoryTypes(this.prisma) },
-        ...textWhere(q),
+        AND: [{ isActive: true }, await visibleProductWhere(this.prisma), textWhere(q)],
       },
       include: { images: { orderBy: { position: "asc" }, take: 1 } },
       orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
@@ -258,14 +258,16 @@ export class CatalogService {
   }
 
   async sitemap() {
-    const [products, mukhiNumbers] = await Promise.all([
-      this.prisma.product.findMany({ where: { isActive: true, categoryType: { notIn: await unavailableCategoryTypes(this.prisma) } }, select: { slug: true, updatedAt: true } }),
+    const [products, customCategories, mukhiNumbers] = await Promise.all([
+      this.prisma.product.findMany({ where: { AND: [{ isActive: true }, await visibleProductWhere(this.prisma)] }, select: { slug: true, updatedAt: true } }),
+      this.prisma.customCategory.findMany({ where: { status: "LIVE" }, orderBy: { sortOrder: "asc" }, select: { slug: true, updatedAt: true, subCategories: { where: { status: "LIVE" }, orderBy: { sortOrder: "asc" }, select: { slug: true } } } }),
       // Only mukhi pages with real products — thin/empty pages hurt SEO.
       this.stockedMukhis(),
     ]);
     return {
       products,
       mukhiNumbers,
+      customCategories: customCategories.map((c) => ({ slug: c.slug, updatedAt: c.updatedAt, subSlugs: c.subCategories.map((x) => x.slug) })),
       rudrakshaVarietySlugs: Object.values(RUDRAKSHA_VARIETIES).map((v) => v.slug),
       categoryVarieties: Object.entries(CATEGORY_VARIETIES).flatMap(([category, group]) =>
         Object.values(group.varieties).map((v) => ({ category, slug: v.slug }))
@@ -282,14 +284,53 @@ export class CatalogService {
     return { preview: this.megaMenuCache.value };
   }
 
-  /** Admin-controlled status per storefront category slug, for navigation. */
+  /** Admin-controlled status per storefront category (built-in by taxonomy slug) plus live custom categories, for navigation. */
   async categoryStatuses() {
     const map = await categoryStatusMap(this.prisma);
-    const out: Record<string, "LIVE" | "COMING_SOON" | "INACTIVE"> = {};
+    const statuses: Record<string, "LIVE" | "COMING_SOON" | "INACTIVE"> = {};
     for (const [type, slug] of Object.entries(CATEGORY_TYPE_TO_TAXONOMY_SLUG)) {
       if (type === "GEMSTONE") continue;
-      out[slug] = map.get(type as CategoryType) ?? "LIVE";
+      statuses[slug] = map.get(type as CategoryType) ?? "LIVE";
     }
-    return out;
+    const rows = await this.prisma.customCategory.findMany({
+      where: { status: { not: "INACTIVE" } },
+      orderBy: { sortOrder: "asc" },
+      include: { subCategories: { where: { status: "LIVE" }, orderBy: { sortOrder: "asc" } } },
+    });
+    const custom = rows.map((c) => ({
+      slug: c.slug,
+      name: c.name,
+      description: c.description,
+      status: c.status,
+      href: `/shop/${c.slug}`,
+      subItems: c.subCategories.map((s) => ({ label: s.name, href: `/shop/${c.slug}/${s.slug}` })),
+    }));
+    return { statuses, custom };
+  }
+
+  /** Storefront page for an admin-created category; null (-> 404) unless it is LIVE and `sub` (if given) is a LIVE sub-category. */
+  async customCategory(slug: string, sub?: string, seek?: string) {
+    const category = await this.prisma.customCategory.findUnique({
+      where: { slug },
+      include: { subCategories: { where: { status: "LIVE" }, orderBy: { sortOrder: "asc" } } },
+    });
+    if (!category || category.status !== "LIVE") throw notFound("Category");
+    const activeSub = sub ? category.subCategories.find((s) => s.slug === sub) : undefined;
+    if (sub && !activeSub) throw notFound("Sub-category");
+    const base: Prisma.ProductWhereInput = {
+      customCategoryId: category.id,
+      ...(activeSub && { subCategoryId: activeSub.id }),
+    };
+    const [products, availableSeeks] = await Promise.all([
+      this.cards(withSeek(base, seek)),
+      this.availableSeeks(base),
+    ]);
+    return {
+      category: { slug: category.slug, name: category.name, description: category.description },
+      subCategories: category.subCategories.map((s) => ({ slug: s.slug, label: s.name })),
+      activeSub: activeSub?.slug ?? null,
+      products,
+      availableSeeks,
+    };
   }
 }

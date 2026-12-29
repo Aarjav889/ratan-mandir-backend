@@ -1,4 +1,4 @@
-import { unavailableCategoryTypes } from "../catalog/category-visibility";
+import { visibleProductWhere } from "../catalog/category-visibility";
 import { SIDDH_FEE } from "../lib/purposes";
 import { Injectable } from "@nestjs/common";
 import type { CategoryType, Coupon, CouponType } from "@prisma/client";
@@ -65,7 +65,7 @@ export class CouponsService {
     items: { productId: string; variantId: string | null; quantity: number; siddh?: boolean }[]
   ): Promise<CouponResult> {
     const products = await this.prisma.product.findMany({
-      where: { id: { in: [...new Set(items.map((i) => i.productId))] }, isActive: true, categoryType: { notIn: await unavailableCategoryTypes(this.prisma) } },
+      where: { id: { in: [...new Set(items.map((i) => i.productId))] }, isActive: true, ...(await visibleProductWhere(this.prisma)) },
       include: { variants: true },
     });
     const lines: CouponLine[] = [];
