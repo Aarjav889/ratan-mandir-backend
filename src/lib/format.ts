@@ -18,3 +18,23 @@ export function slugify(input: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
+
+/** Image url -> trimmed string, or null when missing/blank. */
+export function cleanImageUrl(url: string | null | undefined): string | null {
+  const v = typeof url === "string" ? url.trim() : "";
+  return v === "" ? null : v;
+}
+
+/** Drops product images whose url is blank (so the frontend never sees ""), keeping order. */
+export function nonBlankImages<T extends { url: string }>(images: T[]): T[] {
+  return images.filter((i) => cleanImageUrl(i.url) !== null).map((i) => ({ ...i, url: i.url.trim() }));
+}
+
+/** First usable image url of a product's images, or null. */
+export function firstImageUrl(images: { url: string }[]): string | null {
+  for (const i of images) {
+    const u = cleanImageUrl(i.url);
+    if (u) return u;
+  }
+  return null;
+}

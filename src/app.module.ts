@@ -13,6 +13,7 @@ import { StorageModule } from "./storage/storage.module";
 import { InvoicesModule } from "./invoices/invoices.module";
 import { OrdersModule } from "./orders/orders.module";
 import { PincodeModule } from "./pincode/pincode.module";
+import { JournalModule } from "./journal/journal.module";
 import { DeliveryModule } from "./delivery/delivery.module";
 
 @Module({
@@ -32,6 +33,7 @@ import { DeliveryModule } from "./delivery/delivery.module";
     OrdersModule,
     PincodeModule,
     DeliveryModule,
+    JournalModule,
   ],
 })
 export class AppModule {}

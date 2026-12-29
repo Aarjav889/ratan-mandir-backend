@@ -3,7 +3,7 @@ import { SIDDH_FEE } from "../lib/purposes";
 import { Injectable } from "@nestjs/common";
 import type { CategoryType, Coupon, CouponType } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { formatInr } from "../lib/format";
+import { firstImageUrl, formatInr } from "../lib/format";
 
 /** One cart line with a server-trusted price. */
 export interface CouponLine {
@@ -97,7 +97,7 @@ export class CouponsService {
     const coupon = await this.prisma.coupon.findUnique({
       where: { code },
       include: {
-        giftVariant: { include: { product: { include: { images: { orderBy: { position: "asc" }, take: 1 } } } } },
+        giftVariant: { include: { product: { include: { images: { orderBy: { position: "asc" } } } } } },
       },
     });
     if (!coupon || !coupon.isActive) return fail("Invalid or expired coupon code.");
@@ -160,7 +160,7 @@ export class CouponsService {
             variantId: gift.id,
             name: gift.product.name,
             variantLabel: gift.label,
-            image: gift.product.images[0]?.url ?? null,
+            image: firstImageUrl(gift.product.images),
           },
         };
       }

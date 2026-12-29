@@ -17,7 +17,7 @@ import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "../auth/guards";
 import { notFound, parseOrThrow } from "../common/zod";
-import { slugify } from "../lib/format";
+import { nonBlankImages, slugify } from "../lib/format";
 import { PURPOSE_SLUGS } from "../lib/purposes";
 import { ImageStorageService } from "../storage/image-storage.service";
 import { MAX_UPLOAD_BYTES, resolveKind, validateImage } from "../storage/image-rules";
@@ -75,7 +75,7 @@ const createSchema = z.object({
   isCertified: z.boolean().optional(),
   seeks: seeks.optional(),
   images: z
-    .array(z.object({ url: z.string().min(1), altText: z.string().min(1) }))
+    .array(z.object({ url: z.string().trim().min(1), altText: z.string().min(1) }))
     .min(1, "At least one image is required"),
   variants: z.array(variantInput).min(1, "At least one variant is required"),
 });
@@ -101,7 +101,7 @@ const updateSchema = z.object({
   isCertified: z.boolean().optional(),
   seeks: seeks.optional(),
   // Full replace — safe because ProductImage has no other FK pointing at it.
-  images: z.array(z.object({ url: z.string().min(1), altText: z.string().min(1) })).min(1).optional(),
+  images: z.array(z.object({ url: z.string().trim().min(1), altText: z.string().min(1) })).min(1).optional(),
   // Append-only. Existing variants are edited via /api/admin/variants/:id —
   // they may already be referenced by past OrderItems.
   newVariants: z.array(variantInput).optional(),
@@ -116,6 +116,8 @@ const invalidProduct = (e: z.ZodError) => ({
   status: 400,
   body: { error: "Invalid product details", details: e.flatten() },
 });
+
+const withCleanImages = <T extends { images: { url: string }[] }>(p: T): T => ({ ...p, images: nonBlankImages(p.images) });
 
 @Controller("admin")
 @UseGuards(AdminGuard)
@@ -142,10 +144,10 @@ export class AdminProductsController {
   async list() {
     // Admin sees every product, active or not.
     const products = await this.prisma.product.findMany({
-      include: { variants: true, images: { orderBy: { position: "asc" }, take: 1 } },
+      include: { variants: true, images: { orderBy: { position: "asc" } } },
       orderBy: [{ categoryType: "asc" }, { name: "asc" }],
     });
-    return { products };
+    return { products: products.map(withCleanImages) };
   }
 
   @Post("products")
@@ -190,7 +192,7 @@ export class AdminProductsController {
       },
       include: { images: true, variants: true },
     });
-    return { product };
+    return { product: withCleanImages(product) };
   }
 
   @Get("products/:id")
@@ -200,7 +202,7 @@ export class AdminProductsController {
       include: { images: { orderBy: { position: "asc" } }, variants: true },
     });
     if (!product) throw notFound("Product");
-    return { product };
+    return { product: withCleanImages(product) };
   }
 
   @Patch("products/:id")
@@ -238,7 +240,7 @@ export class AdminProductsController {
         include: { images: { orderBy: { position: "asc" } }, variants: true },
       });
     });
-    return { product };
+    return { product: withCleanImages(product) };
   }
 
   @Patch("variants/:id")

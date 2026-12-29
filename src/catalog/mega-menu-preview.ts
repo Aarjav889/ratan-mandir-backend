@@ -1,4 +1,5 @@
 import type { CategoryType, Prisma } from "@prisma/client";
+import { firstImageUrl } from "../lib/format";
 import type { PrismaService } from "../prisma/prisma.service";
 import { RUDRAKSHA_VARIETIES } from "../lib/rudrakshaVarieties";
 import { CATEGORY_VARIETIES } from "../lib/categoryVarieties";
@@ -7,7 +8,7 @@ import { visibleProductWhere } from "./category-visibility";
 export interface MenuPreviewProduct {
   slug: string;
   name: string;
-  image: string;
+  image: string | null;
 }
 
 // Keyed two ways: by CategoryTaxonomyItem.slug (category-level default) AND by
@@ -35,11 +36,11 @@ async function buildVarietyPreview(
 ): Promise<MenuPreviewProduct[]> {
   const products = await prisma.product.findMany({
     where: { AND: [{ isActive: true }, await visibleProductWhere(prisma), where] },
-    include: { images: { orderBy: { position: "asc" }, take: 1 } },
+    include: { images: { orderBy: { position: "asc" } } },
     orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
     take: PREVIEW_COUNT_PER_VARIETY,
   });
-  return products.map((p) => ({ slug: p.slug, name: p.name, image: p.images[0]?.url ?? "" }));
+  return products.map((p) => ({ slug: p.slug, name: p.name, image: firstImageUrl(p.images) }));
 }
 
 /**
@@ -53,7 +54,7 @@ export async function getMegaMenuPreview(prisma: PrismaService): Promise<MegaMen
 
   const products = await prisma.product.findMany({
     where: { AND: [{ isActive: true }, await visibleProductWhere(prisma)] },
-    include: { images: { orderBy: { position: "asc" }, take: 1 } },
+    include: { images: { orderBy: { position: "asc" } } },
     orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
   });
   for (const product of products) {
@@ -62,7 +63,7 @@ export async function getMegaMenuPreview(prisma: PrismaService): Promise<MegaMen
     if (!slug) continue;
     const bucket = (preview[slug] ??= []);
     if (bucket.length >= PREVIEW_COUNT_PER_CATEGORY) continue;
-    bucket.push({ slug: product.slug, name: product.name, image: product.images[0]?.url ?? "" });
+    bucket.push({ slug: product.slug, name: product.name, image: firstImageUrl(product.images) });
   }
 
   const varietyEntries: { href: string; where: Prisma.ProductWhereInput }[] = [

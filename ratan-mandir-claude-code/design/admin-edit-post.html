@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin: edit blog post</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Mulish:wght@400;600;700&display=swap">
+<style>body{margin:0} a{color:#7a1620}a:hover{color:#4f0d14} button{font-family:inherit;cursor:pointer}</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100%; background: #faf6ea; color: #3b2a22; font-family: Mulish, sans-serif">
+<nav style="flex: 1 0 220px; max-width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 22px 14px; background: #4a0c13; color: #f3e6d0; font-size: 15px"><b style="padding: 0 14px 18px; font-size: 17px">रतन मंदिर Admin</b><span style="padding: 12px 14px; border-radius: 10px">Dashboard</span><span style="padding: 12px 14px; border-radius: 10px">Orders</span><span style="padding: 12px 14px; border-radius: 10px">Products</span><span style="padding: 12px 14px; border-radius: 10px">Customers</span><span style="padding: 12px 14px; border-radius: 10px; background: #f0c96a; color: #3b2a22; font-weight: 700">Blog</span></nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 28px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px"><div style="display: flex; flex-direction: column; gap: 4px"><a href="AdminBlog.dc.html" style="font-weight: 700; font-size: 14px">← All posts</a><h1 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; color: #5c0f18; font-size: 30px">Edit post</h1></div><div style="display: flex; gap: 10px"><button style="height: 44px; padding: 0 18px; border: 1px solid #7a1620; border-radius: 10px; background: #fffdf7; color: #7a1620; font-weight: 700; font-size: 14px">Preview</button><button style="height: 44px; padding: 0 18px; border: 1px solid #7a1620; border-radius: 10px; background: #fffdf7; color: #7a1620; font-weight: 700; font-size: 14px">Save draft</button><button style="height: 44px; padding: 0 20px; border: 1px solid #7a1620; border-radius: 10px; background: #7a1620; color: #fff; font-weight: 700; font-size: 14px">Publish</button></div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+<section style="background: #fffdf7; border: 1px solid #eadfc4; border-radius: 14px; flex: 999 1 560px; min-width: 0; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700">Title<input value="Looking after your beads at home" style="height: 44px; box-sizing: border-box; width: 100%; padding: 0 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px; font-weight: 400"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700">Short summary (shown on the card)<textarea rows="2" style="box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px; font-weight: 400; line-height: 1.7; resize: vertical">Water, sweat, storage and what to avoid.</textarea></label>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" style="min-width: 44px; height: 44px; padding: 0 12px; border: 1px solid #d9c9a3; border-radius: 8px; background: #fffdf7; color: #3b2a22; font-weight: 700">Heading</button><button type="button" style="min-width: 44px; height: 44px; padding: 0 12px; border: 1px solid #d9c9a3; border-radius: 8px; background: #fffdf7; color: #3b2a22; font-weight: 700">Bold</button><button type="button" style="min-width: 44px; height: 44px; padding: 0 12px; border: 1px solid #d9c9a3; border-radius: 8px; background: #fffdf7; color: #3b2a22; font-weight: 700">Italic</button><button type="button" style="min-width: 44px; height: 44px; padding: 0 12px; border: 1px solid #d9c9a3; border-radius: 8px; background: #fffdf7; color: #3b2a22; font-weight: 700">List</button><button type="button" style="min-width: 44px; height: 44px; padding: 0 12px; border: 1px solid #d9c9a3; border-radius: 8px; background: #fffdf7; color: #3b2a22; font-weight: 700">Link</button><button type="button" style="min-width: 44px; height: 44px; padding: 0 12px; border: 1px solid #d9c9a3; border-radius: 8px; background: #fffdf7; color: #3b2a22; font-weight: 700">Note box</button></div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700">Article<textarea rows="16" style="box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px; font-weight: 400; line-height: 1.7; resize: vertical">Beads worn every day collect sweat, dust and oil. A few small habits help them keep their look for longer.&#10;&#10;Daily care&#10;Wipe your piece with a soft, dry cloth after wearing it.&#10;&#10;What to avoid&#10;Take it off before bathing or swimming.</textarea></label>
+</section>
+<aside style="flex: 1 1 280px; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #fffdf7; border: 1px solid #eadfc4; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700">Category<select style="height: 44px; box-sizing: border-box; width: 100%; padding: 0 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px"><option>Beginner's Guides</option><option>Rituals &amp; Mantras</option><option>Festivals &amp; Muhurat</option><option selected>Care &amp; Cleaning</option><option>Certificates &amp; Trust</option><option>Stories &amp; Meaning</option></select></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700">Publish date<input type="date" value="2026-12-28" style="height: 44px; box-sizing: border-box; width: 100%; padding: 0 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px"></label>
+<span style="font-size: 13px; line-height: 1.5; color: #6b5a4c">A future date schedules the post. The newest published post shows as "Latest".</span>
+</div>
+<div style="background: #fffdf7; border: 1px solid #eadfc4; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 14px"><h2 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; color: #5c0f18; font-size: 20px">Google search</h2>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700">Page address<input value="/journal/looking-after-your-beads" style="height: 44px; box-sizing: border-box; width: 100%; padding: 0 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px; font-weight: 400"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700">Description<textarea rows="3" style="box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px; font-weight: 400; line-height: 1.7; resize: vertical">Simple care tips for beads worn every day.</textarea></label>
+</div>
+<button style="height: 44px; padding: 0 18px; border: 1px solid #7a1620; border-radius: 10px; background: #fffdf7; color: #7a1620; font-weight: 700; font-size: 14px; border-style: dashed">Delete post</button>
+</aside></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

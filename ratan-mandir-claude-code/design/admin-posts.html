@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin: blog posts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Mulish:wght@400;600;700&display=swap">
+<style>body{margin:0} a{color:#7a1620}a:hover{color:#4f0d14} button{font-family:inherit;cursor:pointer}</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100%; background: #faf6ea; color: #3b2a22; font-family: Mulish, sans-serif">
+<nav style="flex: 1 0 220px; max-width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 22px 14px; background: #4a0c13; color: #f3e6d0; font-size: 15px"><b style="padding: 0 14px 18px; font-size: 17px">रतन मंदिर Admin</b><span style="padding: 12px 14px; border-radius: 10px">Dashboard</span><span style="padding: 12px 14px; border-radius: 10px">Orders</span><span style="padding: 12px 14px; border-radius: 10px">Products</span><span style="padding: 12px 14px; border-radius: 10px">Customers</span><span style="padding: 12px 14px; border-radius: 10px; background: #f0c96a; color: #3b2a22; font-weight: 700">Blog</span></nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 28px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px"><h1 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; color: #5c0f18; font-size: 32px">Blog</h1><a href="AdminPost.dc.html" style="height: 44px; padding: 0 20px; border: 1px solid #7a1620; border-radius: 10px; background: #7a1620; color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; text-decoration: none; color: #fff">+ New post</a></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px"><sc-for list="{{ stats }}" as="s" hint-placeholder-count="4"><button onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 16px; background: {{ s.bg }}; border: 2px solid {{ s.line }}; border-radius: 14px; color: #3b2a22"><span style="font-size: 13px; font-weight: 700">{{ s.label }}</span><span style="font-size: 28px; font-weight: 700; color: #5c0f18">{{ s.n }}</span></button></sc-for></div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+<section style="background: #fffdf7; border: 1px solid #eadfc4; border-radius: 14px; flex: 999 1 620px; min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+<input type="search" aria-label="Search posts" placeholder="Search by title" value="{{ q }}" onChange="{{ search }}" style="height: 44px; box-sizing: border-box; width: 100%; padding: 0 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px; max-width: 360px">
+<div style="overflow-x: auto"><table style="width: 100%; min-width: 620px; border-collapse: collapse; font-size: 14px; text-align: left"><thead><tr style="color: #6b5a4c"><th style="padding: 10px 8px">Title</th><th style="padding: 10px 8px">Category</th><th style="padding: 10px 8px">Date</th><th style="padding: 10px 8px">Status</th><th style="padding: 10px 8px">Action</th></tr></thead><tbody>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="6"><tr style="border-top: 1px solid #eadfc4"><td style="padding: 14px 8px; font-weight: 700">{{ r.t }}</td><td style="padding: 14px 8px">{{ r.c }}</td><td style="padding: 14px 8px; white-space: nowrap">{{ r.d }}</td><td style="padding: 14px 8px"><span style="padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: {{ r.sbg }}; color: {{ r.sfg }}">{{ r.s }}</span></td><td style="padding: 14px 8px; white-space: nowrap"><a href="AdminPost.dc.html" style="font-weight: 700">Edit</a></td></tr></sc-for>
+</tbody></table></div>
+<sc-if value="{{ none }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 20px; text-align: center">No posts match. Clear the search or pick "All posts".</p></sc-if>
+</section>
+<aside style="background: #fffdf7; border: 1px solid #eadfc4; border-radius: 14px; flex: 1 1 280px; padding: 16px; display: flex; flex-direction: column; gap: 10px"><h2 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; color: #5c0f18; font-size: 22px">Categories</h2><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid #eadfc4; font-size: 14px"><span>Beginner's Guides</span><button style="min-height: 44px; border: 0; background: none; color: #7a1620; font-weight: 700">Rename / Hide</button></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid #eadfc4; font-size: 14px"><span>Rituals &amp; Mantras</span><button style="min-height: 44px; border: 0; background: none; color: #7a1620; font-weight: 700">Rename / Hide</button></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid #eadfc4; font-size: 14px"><span>Festivals &amp; Muhurat</span><button style="min-height: 44px; border: 0; background: none; color: #7a1620; font-weight: 700">Rename / Hide</button></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid #eadfc4; font-size: 14px"><span>Care &amp; Cleaning</span><button style="min-height: 44px; border: 0; background: none; color: #7a1620; font-weight: 700">Rename / Hide</button></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid #eadfc4; font-size: 14px"><span>Certificates &amp; Trust</span><button style="min-height: 44px; border: 0; background: none; color: #7a1620; font-weight: 700">Rename / Hide</button></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid #eadfc4; font-size: 14px"><span>Stories &amp; Meaning</span><button style="min-height: 44px; border: 0; background: none; color: #7a1620; font-weight: 700">Rename / Hide</button></div><input aria-label="New category name" placeholder="New category name" style="height: 44px; box-sizing: border-box; width: 100%; padding: 0 14px; border: 1px solid #d9c9a3; border-radius: 10px; background: #fff; font-family: inherit; font-size: 15px; margin-top: 6px"><button style="height: 44px; padding: 0 18px; border: 1px solid #7a1620; border-radius: 10px; background: #fffdf7; color: #7a1620; font-weight: 700; font-size: 14px">Add category</button></aside></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  state = { st: 'All posts', q: '' };
+  renderVals() {
+    const all = [{"t": "Looking after your beads at home", "c": "Care & Cleaning", "d": "28 Dec 2026", "s": "Published"}, {"t": "Getting ready for Maha Shivratri", "c": "Festivals & Muhurat", "d": "24 Dec 2026", "s": "Published"}, {"t": "A short morning japa routine", "c": "Rituals & Mantras", "d": "20 Dec 2026", "s": "Published"}, {"t": "How to read your certificate", "c": "Certificates & Trust", "d": "16 Dec 2026", "s": "Published"}, {"t": "Choosing your first mala", "c": "Beginner's Guides", "d": "5 Jan 2027", "s": "Scheduled"}, {"t": "Why a mala has 108 beads", "c": "Stories & Meaning", "d": "Not set", "s": "Draft"}];
+    const { st, q } = this.state;
+    const col = { Published: ['#dcefdc', '#1f5b25'], Scheduled: ['#dde8f7', '#1d4480'], Draft: ['#f1e6cc', '#6b4a0a'] };
+    const rows = all.filter((r) => (st === 'All posts' || r.s === st) && r.t.toLowerCase().includes(q.toLowerCase())).map((r) => ({ ...r, sbg: col[r.s][0], sfg: col[r.s][1] }));
+    const stats = ['All posts', 'Published', 'Scheduled', 'Draft'].map((label) => ({ label, on: st === label, n: all.filter((r) => label === 'All posts' || r.s === label).length, bg: st === label ? '#fff1d0' : '#fffdf7', line: st === label ? '#7a1620' : '#eadfc4', pick: () => this.setState({ st: label }) }));
+    return { rows, stats, q, none: rows.length === 0, search: (e) => this.setState({ q: e.target.value }) };
+  }
+}
+</script>
+</body>
+</html>

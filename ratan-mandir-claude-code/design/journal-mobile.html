@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Journal</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Mulish:wght@400;600;700&display=swap">
+<style>body{margin:0} a{color:#7a1620}a:hover{color:#4f0d14} button{font-family:inherit;cursor:pointer}</style>
+</helmet>
+<div style="min-height: 100%; background: #faf6ea; color: #3b2a22; font-family: Mulish, sans-serif">
+<header style="display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid #eadfc4"><img src="/_blob/3b503854d30b44fefb73ec18542f1673" alt="Ratan Mandir logo" style="width: 44px; height: 46px; object-fit: contain"><span style="font-weight: 700">रतन मंदिर</span></header><main style="display: flex; flex-direction: column; gap: 22px; padding: 20px 16px 32px"><div style="display: flex; flex-direction: column; gap: 10px; text-align: left"><h1 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; color: #5c0f18; font-size: 30px">Ratan Mandir Journal</h1><p style="margin: 0; line-height: 1.6; color: #6b5a4c">Simple reading on practice, traditions and care.</p></div><div style="display: flex; overflow-x: auto; scrollbar-width: none; gap: 8px; margin: 0 -16px; padding: 0 16px"><sc-for list="{{ tabs }}" as="t" hint-placeholder-count="7"><button onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="flex: 0 0 auto; height: 44px; padding: 0 18px; white-space: nowrap; border: 1px solid #7a1620; border-radius: 999px; background: {{ t.bg }}; color: {{ t.fg }}; font-size: 14px; font-weight: 700">{{ t.label }}</button></sc-for></div><sc-for list="{{ latest }}" as="p" hint-placeholder-count="1"><article style="display: flex; flex-direction: column; gap: 12px; padding: 20px; background: #fff8e8; border: 1px solid #d9ae4e; border-top: 4px solid #7a1620; border-radius: 14px"><div style="display: flex; justify-content: space-between; align-items: center; gap: 10px"><span style="font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #8a5a12">{{ p.cat }}</span><span style="flex: 0 0 auto; font-size: 13px; color: #6b5a4c">{{ p.date }}</span></div><span style="align-self: flex-start; padding: 5px 12px; border-radius: 999px; background: #7a1620; color: #fff; font-size: 12px; font-weight: 700">LATEST</span><h2 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; color: #5c0f18; font-size: 24px; line-height: 1.3">{{ p.t }}</h2><p style="margin: 0; line-height: 1.6; color: #6b5a4c; flex-grow: 1">{{ p.d }}</p><a href="ArticleMobile.dc.html" style="font-weight: 700">Read article</a></article></sc-for><div style="display: grid; grid-template-columns: 1fr; gap: 16px"><sc-for list="{{ rest }}" as="p" hint-placeholder-count="6"><article style="display: flex; flex-direction: column; gap: 12px; padding: 18px; background: #fffdf7; border: 1px solid #eadfc4; border-top: 3px solid #b8893a; border-radius: 14px"><div style="display: flex; justify-content: space-between; align-items: center; gap: 10px"><span style="font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #8a5a12">{{ p.cat }}</span><span style="flex: 0 0 auto; font-size: 13px; color: #6b5a4c">{{ p.date }}</span></div><h2 style="margin: 0; font-family: Marcellus, serif; font-weight: 400; color: #5c0f18; font-size: 20px; line-height: 1.3">{{ p.t }}</h2><p style="margin: 0; line-height: 1.6; color: #6b5a4c; flex-grow: 1">{{ p.d }}</p><a href="ArticleMobile.dc.html" style="font-weight: 700">Read article</a></article></sc-for></div></main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":3100}}'>
+class Component extends DCLogic {
+  state = { pick: 'All' };
+  renderVals() {
+    const all = [{"t": "Looking after your beads at home", "d": "Water, sweat, storage and what to avoid.", "cat": "Care & Cleaning", "date": "28 Dec 2026", "n": 20261228}, {"t": "Getting ready for Maha Shivratri", "d": "Customs, fasting traditions and home preparation.", "cat": "Festivals & Muhurat", "date": "24 Dec 2026", "n": 20261224}, {"t": "A short morning japa routine", "d": "How to sit, count and finish in ten quiet minutes.", "cat": "Rituals & Mantras", "date": "20 Dec 2026", "n": 20261220}, {"t": "How to read your certificate", "d": "What each line on it tells you.", "cat": "Certificates & Trust", "date": "16 Dec 2026", "n": 20261216}, {"t": "Starting your spiritual practice: where to begin", "d": "A simple first step, without buying anything you do not need.", "cat": "Beginner's Guides", "date": "12 Dec 2026", "n": 20261212}, {"t": "Why a mala has 108 beads", "d": "The traditions behind the number.", "cat": "Stories & Meaning", "date": "8 Dec 2026", "n": 20261208}, {"t": "Storing pieces during travel", "d": "Keep them safe, dry and free of scratches.", "cat": "Care & Cleaning", "date": "4 Dec 2026", "n": 20261204}, {"t": "How families choose a muhurat", "d": "The ideas behind picking an auspicious time.", "cat": "Festivals & Muhurat", "date": "30 Nov 2026", "n": 20261130}, {"t": "Words you will hear often, explained", "d": "Mukhi, mala, japa and more in plain language.", "cat": "Beginner's Guides", "date": "26 Nov 2026", "n": 20261126}, {"t": "Pran Pratishtha: what happens in the ritual", "d": "The steps of energisation and what each one means.", "cat": "Rituals & Mantras", "date": "22 Nov 2026", "n": 20261122}, {"t": "Questions to ask before you buy", "d": "A short checklist for any seller.", "cat": "Certificates & Trust", "date": "18 Nov 2026", "n": 20261118}, {"t": "Stories connected with Rudraksha", "d": "The beliefs that have been passed down.", "cat": "Stories & Meaning", "date": "14 Nov 2026", "n": 20261114}];
+    const cats = ["Beginner's Guides", "Rituals & Mantras", "Festivals & Muhurat", "Care & Cleaning", "Certificates & Trust", "Stories & Meaning"];
+    const pick = this.state.pick;
+    const posts = all.filter((p) => pick === 'All' || p.cat === pick);
+    const latest = posts.slice(0, 1);
+    const rest = posts.slice(1);
+    const tabs = ['All'].concat(cats).map((label) => ({
+      label, on: pick === label, 
+      bg: pick === label ? '#7a1620' : '#fffdf7', fg: pick === label ? '#ffffff' : '#7a1620',
+      pick: () => this.setState({ pick: label })
+    }));
+    return { tabs, latest, rest };
+  }
+}
+</script>
+</body>
+</html>
