@@ -68,6 +68,13 @@ export class CatalogController {
     return this.catalog.mukhi(mukhiNumber, seek);
   }
 
+  @Get("catalog/categories/:category")
+  async categoryLanding(@Param("category") category: string, @Query("seek") seek?: string) {
+    const data = await this.catalog.categoryLanding(category, seek);
+    if (!data) throw notFound("Category");
+    return data;
+  }
+
   @Get("catalog/categories/:category/varieties/:variety")
   async categoryVariety(@Param("category") category: string, @Param("variety") variety: string, @Query("seek") seek?: string) {
     const data = await this.catalog.categoryVariety(category, variety, seek);
