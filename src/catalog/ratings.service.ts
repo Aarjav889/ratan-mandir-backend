@@ -16,7 +16,7 @@ export class RatingsService {
 
     const grouped = await this.prisma.review.groupBy({
       by: ["productId"],
-      where: { productId: { in: productIds } },
+      where: { productId: { in: productIds }, isVerified: true },
       _avg: { rating: true },
       _count: { rating: true },
     });

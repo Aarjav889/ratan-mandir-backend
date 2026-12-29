@@ -69,6 +69,15 @@ const CARD_INCLUDE = {
 
 type CardProduct = Prisma.ProductGetPayload<{ include: typeof CARD_INCLUDE }>;
 
+const CATEGORY_LABELS: Record<string, string> = {
+  "energy-stones": "Energy Stones",
+  "spiritual-jewellery": "Spiritual Jewellery",
+  karungali: "Karungali",
+  vastu: "Vastu",
+  zodiac: "Zodiac",
+  gifting: "Gifting",
+};
+
 @Injectable()
 export class CatalogService {
   private megaMenuCache: { at: number; value: MegaMenuPreview } | null = null;
@@ -133,7 +142,8 @@ export class CatalogService {
     const [bestsellers, newArrivals, testimonials] = await Promise.all([
       this.cards({ isBestseller: true }, { take: 8 }),
       this.cards({}, { take: 8 }),
-      this.prisma.review.findMany({ orderBy: { createdAt: "desc" }, take: 6 }),
+      // Only verified reviews are public; seed/sample reviews are isVerified: false and stay hidden.
+      this.prisma.review.findMany({ where: { isVerified: true }, orderBy: { createdAt: "desc" }, take: 6 }),
     ]);
     return { bestsellers, newArrivals, testimonials };
   }
@@ -144,7 +154,7 @@ export class CatalogService {
       include: {
         images: { orderBy: { position: "asc" } },
         variants: true,
-        reviews: { orderBy: { createdAt: "desc" } },
+        reviews: { where: { isVerified: true }, orderBy: { createdAt: "desc" } },
       },
     });
     if (!product || !product.isActive) return null;
@@ -248,6 +258,19 @@ export class CatalogService {
       siblings: Object.values(group.varieties).map((v) => this.publicVariety(v)),
       products: await this.cards(withSeek(variety.where, seek)),
       availableSeeks: await this.availableSeeks(variety.where),
+    };
+  }
+
+  /** "All products" page of a built-in category (what the category link opens); sub-categories only narrow it. */
+  async categoryLanding(category: string, seek?: string) {
+    const group = CATEGORY_VARIETIES[category];
+    if (!group) return null;
+    const where: Prisma.ProductWhereInput = { categoryType: group.categoryType };
+    return {
+      category: { slug: category, label: CATEGORY_LABELS[category] ?? category },
+      siblings: Object.values(group.varieties).map((v) => this.publicVariety(v)),
+      products: await this.cards(withSeek(where, seek)),
+      availableSeeks: await this.availableSeeks(where),
     };
   }
 
