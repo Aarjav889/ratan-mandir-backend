@@ -458,3 +458,42 @@ model SubCategory {
 
   @@unique([categoryId, slug])
 }
+
+// ---- Journal (blog) -------------------------------------------------------
+
+enum JournalPostStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model JournalCategory {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  hidden    Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  posts JournalPost[]
+}
+
+// Scheduled = status PUBLISHED with a future publishedAt (derived, not stored).
+model JournalPost {
+  id              String            @id @default(cuid())
+  slug            String            @unique
+  title           String
+  summary         String            @default("")
+  body            String            @default("")
+  categoryId      String
+  publishedAt     DateTime          @default(now())
+  status          JournalPostStatus @default(DRAFT)
+  metaDescription String            @default("")
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  category JournalCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+}

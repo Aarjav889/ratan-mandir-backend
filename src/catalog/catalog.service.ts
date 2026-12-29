@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { CategoryType, Prisma } from "@prisma/client";
 import { notFound } from "../common/zod";
+import { firstImageUrl, nonBlankImages } from "../lib/format";
 import { PrismaService } from "../prisma/prisma.service";
 import { RatingsService, RatingSummary } from "./ratings.service";
 import { getMegaMenuPreview, MegaMenuPreview } from "./mega-menu-preview";
@@ -62,7 +63,7 @@ export interface ProductCard {
 }
 
 const CARD_INCLUDE = {
-  images: { orderBy: { position: "asc" }, take: 1 },
+  images: { orderBy: { position: "asc" } },
   variants: { take: 1 },
   _count: { select: { variants: true } },
 } satisfies Prisma.ProductInclude;
@@ -95,7 +96,7 @@ export class CatalogService {
       basePrice: String(product.basePrice),
       mrp: product.mrp ? String(product.mrp) : null,
       badge: product.badge,
-      images: product.images.map((i) => ({ url: i.url, altText: i.altText })),
+      images: nonBlankImages(product.images).map((i) => ({ url: i.url, altText: i.altText })),
       productId: product.id,
       rating: ratings[product.id]?.rating ?? null,
       reviewCount: ratings[product.id]?.count ?? null,
@@ -171,7 +172,7 @@ export class CatalogService {
       },
       { take: 4, orderBy: undefined }
     );
-    return { product, related };
+    return { product: { ...product, images: nonBlankImages(product.images) }, related };
   }
 
   async search(query: string) {
@@ -189,7 +190,7 @@ export class CatalogService {
       where: {
         AND: [{ isActive: true }, await visibleProductWhere(this.prisma), textWhere(q)],
       },
-      include: { images: { orderBy: { position: "asc" }, take: 1 } },
+      include: { images: { orderBy: { position: "asc" } } },
       orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
       take: 6,
     });
@@ -198,7 +199,7 @@ export class CatalogService {
       results: products.map((p) => ({
         slug: p.slug,
         name: p.name,
-        image: p.images[0]?.url ?? null,
+        image: firstImageUrl(p.images),
         price: p.basePrice.toString(),
       })),
     };
