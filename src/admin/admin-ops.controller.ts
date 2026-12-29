@@ -32,7 +32,7 @@ const categoryPatchSchema = z.object({
   sortOrder: z.number().int().min(0).max(999).optional(),
 });
 
-const CATEGORY_NAMES: Record<CategoryType, string> = {
+const CATEGORY_NAMES: Record<Exclude<CategoryType, "CUSTOM">, string> = {
   RUDRAKSHA: "Rudraksha",
   GEMSTONE: "Gemstones",
   ENERGY_STONE: "Energy Stones",
@@ -151,18 +151,20 @@ export class AdminOpsController {
 
   @Get("categories")
   async categories() {
-    const [configs, products, variants] = await Promise.all([
+    const [configs, products, variants, customRows] = await Promise.all([
       this.prisma.categoryConfig.findMany(),
       this.prisma.product.groupBy({ by: ["categoryType"], _count: { _all: true } }),
       this.prisma.product.findMany({ select: { categoryType: true, mukhiNumber: true, gemstoneName: true } }),
+      this.prisma.customCategory.findMany({ include: { _count: { select: { subCategories: true, products: true } } } }),
     ]);
-    const types = Object.keys(CATEGORY_NAMES) as CategoryType[];
+    const types = Object.keys(CATEGORY_NAMES) as Exclude<CategoryType, "CUSTOM">[];
     const rows = types.map((type, i) => {
       const cfg = configs.find((c) => c.type === type);
       const subs = new Set(
         variants.filter((p) => p.categoryType === type).map((p) => p.mukhiNumber ?? p.gemstoneName).filter((v) => v != null)
       );
       return {
+        kind: "builtin" as const,
         type,
         name: cfg?.displayName || CATEGORY_NAMES[type],
         description: cfg?.description ?? "",
@@ -172,8 +174,19 @@ export class AdminOpsController {
         products: products.find((p) => p.categoryType === type)?._count._all ?? 0,
       };
     });
-    rows.sort((a, b) => a.sortOrder - b.sortOrder);
-    return { categories: rows };
+    const custom = customRows.map((c) => ({
+      kind: "custom" as const,
+      id: c.id,
+      slug: c.slug,
+      name: c.name,
+      description: c.description,
+      status: c.status,
+      sortOrder: c.sortOrder,
+      subCategories: c._count.subCategories,
+      products: c._count.products,
+    }));
+    const all = [...rows, ...custom].sort((a, b) => a.sortOrder - b.sortOrder);
+    return { categories: all };
   }
 
   @Patch("categories/:type")

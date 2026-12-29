@@ -58,6 +58,8 @@ const createSchema = z.object({
     .optional(),
   description: z.string().min(10),
   categoryType: z.nativeEnum(CategoryType).refine((c) => c !== "GEMSTONE", "Gemstones are no longer sold"),
+  customCategoryId: z.string().min(1).nullable().optional(),
+  subCategoryId: z.string().min(1).nullable().optional(),
   basePrice: z.number().positive(),
   mrp: z.number().positive().nullable().optional(),
   origin: z.string().optional(),
@@ -82,6 +84,8 @@ const updateSchema = z.object({
   name: z.string().min(3).optional(),
   description: z.string().min(10).optional(),
   categoryType: z.nativeEnum(CategoryType).refine((c) => c !== "GEMSTONE", "Gemstones are no longer sold").optional(),
+  customCategoryId: z.string().min(1).nullable().optional(),
+  subCategoryId: z.string().min(1).nullable().optional(),
   basePrice: z.number().positive().optional(),
   mrp: z.number().positive().nullable().optional(),
   origin: z.string().nullable().optional(),
@@ -121,6 +125,19 @@ export class AdminProductsController {
     private readonly storage: ImageStorageService
   ) {}
 
+  /** Resolves the custom/sub category ids for a CUSTOM product (400 if invalid); null/null for any other type. */
+  private async resolveCustom(categoryType: CategoryType, customCategoryId?: string | null, subCategoryId?: string | null) {
+    if (categoryType !== "CUSTOM") return { customCategoryId: null, subCategoryId: null };
+    const bad = (error: string) => new HttpException({ error }, 400);
+    if (!customCategoryId) throw bad("Choose a custom category for this product");
+    if (!(await this.prisma.customCategory.findUnique({ where: { id: customCategoryId } }))) throw bad("Custom category not found");
+    if (subCategoryId) {
+      const sub = await this.prisma.subCategory.findUnique({ where: { id: subCategoryId } });
+      if (!sub || sub.categoryId !== customCategoryId) throw bad("Sub-category does not belong to that category");
+    }
+    return { customCategoryId, subCategoryId: subCategoryId ?? null };
+  }
+
   @Get("products")
   async list() {
     // Admin sees every product, active or not.
@@ -137,6 +154,7 @@ export class AdminProductsController {
     const { name, description, categoryType, basePrice, mrp, origin, badge, isBestseller, isActive, images, variants } =
       data;
     const { hsnCode: hsn, gstRate: rate, howToWear: wear } = data;
+    const custom = await this.resolveCustom(categoryType, data.customCategoryId, data.subCategoryId);
 
     const baseSlug = data.slug ?? slugify(name);
     let slug = baseSlug;
@@ -152,6 +170,7 @@ export class AdminProductsController {
         name,
         description,
         categoryType,
+        ...custom,
         basePrice,
         mrp: mrp ?? null,
         origin,
@@ -191,7 +210,18 @@ export class AdminProductsController {
     const existing = await this.prisma.product.findUnique({ where: { id } });
     if (!existing) throw notFound("Product");
 
-    const { images, newVariants, ...fields } = parsed;
+    const { images, newVariants, customCategoryId, subCategoryId, ...fields } = parsed;
+
+    // Recompute the custom ids whenever the category type or either id is touched.
+    let customData: { customCategoryId: string | null; subCategoryId: string | null } | undefined;
+    if (fields.categoryType !== undefined || customCategoryId !== undefined || subCategoryId !== undefined) {
+      const type = fields.categoryType ?? existing.categoryType;
+      const keepingCustom = type === "CUSTOM" && existing.categoryType === "CUSTOM";
+      const catId = customCategoryId !== undefined ? customCategoryId : keepingCustom ? existing.customCategoryId : null;
+      // Changing the category without naming a sub-category clears the old one.
+      const subId = subCategoryId !== undefined ? subCategoryId : keepingCustom && catId === existing.customCategoryId ? existing.subCategoryId : null;
+      customData = await this.resolveCustom(type, catId, subId);
+    }
 
     const product = await this.prisma.$transaction(async (tx) => {
       if (images) {
@@ -201,6 +231,7 @@ export class AdminProductsController {
         where: { id },
         data: {
           ...fields,
+          ...customData,
           ...(images && { images: { create: images.map((img, i) => ({ ...img, position: i })) } }),
           ...(newVariants && newVariants.length > 0 && { variants: { create: newVariants } }),
         },

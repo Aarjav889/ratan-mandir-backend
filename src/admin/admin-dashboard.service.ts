@@ -94,7 +94,7 @@ export class AdminDashboardService {
         select: {
           quantity: true,
           priceAtPurchase: true,
-          product: { select: { id: true, name: true, categoryType: true } },
+          product: { select: { id: true, name: true, categoryType: true, customCategory: { select: { name: true } } } },
         },
       }),
       this.prisma.order.findMany({
@@ -140,7 +140,8 @@ export class AdminDashboardService {
     const byProduct = new Map<string, { name: string; sold: number; revenue: number }>();
     for (const row of itemRows) {
       const lineTotal = num(row.priceAtPurchase) * row.quantity;
-      byCategory.set(row.product.categoryType, (byCategory.get(row.product.categoryType) ?? 0) + lineTotal);
+      const categoryKey = row.product.categoryType === "CUSTOM" ? (row.product.customCategory?.name ?? "Custom") : row.product.categoryType;
+      byCategory.set(categoryKey, (byCategory.get(categoryKey) ?? 0) + lineTotal);
       const p = byProduct.get(row.product.id) ?? { name: row.product.name, sold: 0, revenue: 0 };
       p.sold += row.quantity;
       p.revenue += lineTotal;

@@ -1,4 +1,4 @@
-import type { CategoryStatus, CategoryType } from "@prisma/client";
+import type { CategoryStatus, CategoryType, Prisma } from "@prisma/client";
 import type { PrismaService } from "../prisma/prisma.service";
 
 // Where the admin's Categories page decides what shoppers can see and buy.
@@ -27,6 +27,21 @@ export async function unavailableCategoryTypes(prisma: PrismaService): Promise<C
   const blocked: CategoryType[] = ["GEMSTONE"];
   for (const [type, status] of map) if (status !== "LIVE" && type !== "GEMSTONE") blocked.push(type);
   return blocked;
+}
+
+/**
+ * THE shared storefront product filter (use inside AND with `isActive: true`). Excludes products of
+ * built-in categories that are not LIVE (and legacy GEMSTONE) and products whose custom category or
+ * sub-category is not LIVE. Admin queries must not use this.
+ */
+export async function visibleProductWhere(prisma: PrismaService): Promise<Prisma.ProductWhereInput> {
+  return {
+    categoryType: { notIn: await unavailableCategoryTypes(prisma) },
+    NOT: [
+      { customCategory: { is: { status: { not: "LIVE" } } } },
+      { subCategory: { is: { status: { not: "LIVE" } } } },
+    ],
+  };
 }
 
 /** Status per category type for the storefront navigation (missing = LIVE). */

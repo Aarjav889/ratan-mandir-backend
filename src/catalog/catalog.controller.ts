@@ -75,6 +75,12 @@ export class CatalogController {
     return data;
   }
 
+  // Literal "custom" prefix: cannot clash with catalog/categories/:category/varieties/:variety.
+  @Get("catalog/custom/:slug")
+  customCategory(@Param("slug") slug: string, @Query("sub") sub?: string, @Query("seek") seek?: string) {
+    return this.catalog.customCategory(slug, sub || undefined, seek);
+  }
+
   @Get("catalog/seek/:slug")
   async seek(@Param("slug") slug: string) {
     const data = await this.catalog.seek(slug);

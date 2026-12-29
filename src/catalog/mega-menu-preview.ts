@@ -2,7 +2,7 @@ import type { CategoryType, Prisma } from "@prisma/client";
 import type { PrismaService } from "../prisma/prisma.service";
 import { RUDRAKSHA_VARIETIES } from "../lib/rudrakshaVarieties";
 import { CATEGORY_VARIETIES } from "../lib/categoryVarieties";
-import { unavailableCategoryTypes } from "./category-visibility";
+import { visibleProductWhere } from "./category-visibility";
 
 export interface MenuPreviewProduct {
   slug: string;
@@ -15,7 +15,7 @@ export interface MenuPreviewProduct {
 export type MegaMenuPreview = Record<string, MenuPreviewProduct[]>;
 
 // Maps each CategoryType to its CategoryTaxonomyItem.slug (frontend taxonomy).
-export const CATEGORY_TYPE_TO_TAXONOMY_SLUG: Record<CategoryType, string> = {
+export const CATEGORY_TYPE_TO_TAXONOMY_SLUG: Record<Exclude<CategoryType, "CUSTOM">, string> = {
   RUDRAKSHA: "rudraksha",
   GEMSTONE: "gemstones", // legacy; hidden from the storefront
   ENERGY_STONE: "energy-stones",
@@ -34,7 +34,7 @@ async function buildVarietyPreview(
   where: Prisma.ProductWhereInput
 ): Promise<MenuPreviewProduct[]> {
   const products = await prisma.product.findMany({
-    where: { AND: [{ isActive: true, categoryType: { notIn: await unavailableCategoryTypes(prisma) } }, where] },
+    where: { AND: [{ isActive: true }, await visibleProductWhere(prisma), where] },
     include: { images: { orderBy: { position: "asc" }, take: 1 } },
     orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
     take: PREVIEW_COUNT_PER_VARIETY,
@@ -52,11 +52,12 @@ export async function getMegaMenuPreview(prisma: PrismaService): Promise<MegaMen
   const preview: MegaMenuPreview = {};
 
   const products = await prisma.product.findMany({
-    where: { isActive: true, categoryType: { notIn: await unavailableCategoryTypes(prisma) } },
+    where: { AND: [{ isActive: true }, await visibleProductWhere(prisma)] },
     include: { images: { orderBy: { position: "asc" }, take: 1 } },
     orderBy: [{ isBestseller: "desc" }, { createdAt: "desc" }],
   });
   for (const product of products) {
+    if (product.categoryType === "CUSTOM") continue; // custom categories have no built-in menu slug
     const slug = CATEGORY_TYPE_TO_TAXONOMY_SLUG[product.categoryType];
     if (!slug) continue;
     const bucket = (preview[slug] ??= []);

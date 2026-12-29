@@ -1,4 +1,4 @@
-import { unavailableCategoryTypes } from "../catalog/category-visibility";
+import { visibleProductWhere } from "../catalog/category-visibility";
 import { Body, Controller, HttpCode, HttpException, Post, Req, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
@@ -127,7 +127,7 @@ export class CheckoutController {
     try {
       const productIds = Array.from(new Set(items.map((item) => item.productId)));
       const products = await this.prisma.product.findMany({
-        where: { id: { in: productIds }, isActive: true, categoryType: { notIn: await unavailableCategoryTypes(this.prisma) } },
+        where: { id: { in: productIds }, isActive: true, ...(await visibleProductWhere(this.prisma)) },
         include: { variants: true },
       });
 

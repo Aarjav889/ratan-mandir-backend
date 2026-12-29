@@ -20,6 +20,7 @@ enum CategoryType {
   VASTU
   ZODIAC
   GIFT_HAMPER
+  CUSTOM
 }
 
 enum CouponType {
@@ -83,9 +84,14 @@ model Product {
   certificateImageUrl String?
   // "Choose What You Seek" purpose slugs this product is mapped to (see lib/purposes.ts).
   seeks        String[]     @default([])
+  // Only set when categoryType is CUSTOM (admin-created categories).
+  customCategoryId String?
+  subCategoryId    String?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
+  customCategory CustomCategory? @relation(fields: [customCategoryId], references: [id], onDelete: SetNull)
+  subCategory    SubCategory?    @relation(fields: [subCategoryId], references: [id], onDelete: SetNull)
   variants   ProductVariant[]
   images     ProductImage[]
   reviews    Review[]
@@ -93,6 +99,8 @@ model Product {
 
   @@index([categoryType])
   @@index([mukhiNumber])
+  @@index([customCategoryId])
+  @@index([subCategoryId])
 }
 
 model ProductVariant {
@@ -418,4 +426,35 @@ model CategoryConfig {
   status    CategoryStatus @default(LIVE)
   sortOrder Int            @default(0)
   updatedAt DateTime       @updatedAt
+}
+
+// Admin-created categories (Product.categoryType = CUSTOM), on top of the fixed built-in ones.
+model CustomCategory {
+  id          String         @id @default(cuid())
+  slug        String         @unique
+  name        String
+  description String         @default("")
+  status      CategoryStatus @default(LIVE)
+  sortOrder   Int
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  subCategories SubCategory[]
+  products      Product[]
+}
+
+model SubCategory {
+  id         String         @id @default(cuid())
+  categoryId String
+  slug       String
+  name       String
+  status     CategoryStatus @default(LIVE)
+  sortOrder  Int
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  category CustomCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([categoryId, slug])
 }
