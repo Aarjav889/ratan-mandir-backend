@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpException, Param, Patch, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpException, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "../auth/guards";
@@ -7,6 +7,15 @@ import { InvoicesService } from "../invoices/invoices.service";
 import { OrdersService } from "../orders/orders.service";
 import { AdminDashboardService, parsePeriod } from "./admin-dashboard.service";
 import { normalizeMobile } from "../lib/mobile";
+import { ShiprocketError, ShiprocketService } from "../shiprocket/shiprocket.service";
+import { shipmentPayload } from "./shipment-payload";
+
+const parcelSchema = z.object({
+  weight: z.number().positive().max(50),
+  length: z.number().min(0.5).max(200),
+  breadth: z.number().min(0.5).max(200),
+  height: z.number().min(0.5).max(200),
+});
 
 const customerLoginSchema = z.object({
   mobile: z.string().transform((v, ctx) => {
@@ -27,7 +36,8 @@ export class AdminOrdersController {
     private readonly prisma: PrismaService,
     private readonly invoices: InvoicesService,
     private readonly orderService: OrdersService,
-    private readonly dashboardService: AdminDashboardService
+    private readonly dashboardService: AdminDashboardService,
+    private readonly shiprocket: ShiprocketService
   ) {}
 
   @Get("dashboard")
@@ -78,6 +88,54 @@ export class AdminOrdersController {
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw notFound("Order");
+    }
+  }
+
+  /** Books a paid order in Shiprocket. */
+  @Post("orders/:id/shipment")
+  @HttpCode(200)
+  async createShipment(@Param("id") id: string, @Body() body: unknown) {
+    const size = parseOrThrow(parcelSchema, body, () => ({
+      status: 400,
+      body: { error: "Enter the parcel weight (kg) and size (cm)." },
+    }));
+    const order = await this.prisma.order.findUnique({
+      where: { id },
+      include: { customer: true, shippingAddress: true, items: { include: { product: true, variant: true } } },
+    });
+    if (!order) throw notFound("Order");
+    if (order.status !== "PAID") throw new HttpException({ error: "Only paid, unshipped orders can be booked." }, 409);
+    if (order.shiprocketShipmentId || order.awb) {
+      throw new HttpException({ error: "This order already has a shipment." }, 409);
+    }
+    const { shippingAddress } = order;
+    if (!shippingAddress) throw new HttpException({ error: "This order has no shipping address." }, 409);
+    const pickup = process.env.SHIPROCKET_PICKUP_LOCATION;
+    if (!pickup) throw new HttpException({ error: "SHIPROCKET_PICKUP_LOCATION is not set on the server." }, 503);
+
+    try {
+      const result = await this.shiprocket.createOrder(
+        shipmentPayload({ ...order, shippingAddress }, size, pickup, process.env.SHIPROCKET_EMAIL ?? "")
+      );
+      const updated = await this.prisma.order.update({
+        where: { id },
+        data: {
+          shiprocketOrderId: result.order_id ? String(result.order_id) : null,
+          shiprocketShipmentId: String(result.shipment_id),
+          ...(result.awb_code
+            ? {
+                awb: result.awb_code,
+                courier: result.courier_name ?? null,
+                shippingStatus: "PICKUP_PENDING",
+                shippingUpdatedAt: new Date(),
+              }
+            : {}),
+        },
+      });
+      return { order: { shiprocketOrderId: updated.shiprocketOrderId, shiprocketShipmentId: updated.shiprocketShipmentId } };
+    } catch (error) {
+      if (error instanceof ShiprocketError) throw new HttpException({ error: error.message }, 502);
+      throw error;
     }
   }
 

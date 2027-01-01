@@ -3,6 +3,8 @@ import { z } from "zod";
 import { CategoryType, ShippingStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdminGuard } from "../auth/guards";
+import { ShiprocketService } from "../shiprocket/shiprocket.service";
+import { OrderEmailService } from "../mail/order-email.service";
 import { notFound, parseOrThrow } from "../common/zod";
 import { clearCategoryVisibilityCache } from "../catalog/category-visibility";
 
@@ -46,7 +48,11 @@ const CATEGORY_NAMES: Record<Exclude<CategoryType, "CUSTOM">, string> = {
 @Controller("admin")
 @UseGuards(AdminGuard)
 export class AdminOpsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly shiprocket: ShiprocketService,
+    private readonly emails: OrderEmailService
+  ) {}
 
   // ----------------------------------------------------------- shipping ----
 
@@ -96,6 +102,7 @@ export class AdminOpsController {
     if (data.shippingStatus === "DELIVERED") next.status = "DELIVERED";
     else if (data.shippingStatus && order.status === "PAID") next.status = "SHIPPED";
     const updated = await this.prisma.order.update({ where: { id: orderId }, data: next });
+    void this.emails.shippingUpdate(updated.id);
     return { order: { id: updated.id, status: updated.status, shippingStatus: updated.shippingStatus } };
   }
 
@@ -135,16 +142,20 @@ export class AdminOpsController {
   }
 
   @Post("settings/test-connection")
-  testConnection() {
-    // Only checks that the server is configured; it does not call the courier.
-    const credentials = Boolean(process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD);
-    const secret = Boolean(process.env.COURIER_WEBHOOK_TOKEN);
-    return {
-      ok: credentials && secret,
-      message: credentials && secret
-        ? "Server is configured for courier updates."
-        : `Missing on the server: ${[!credentials && "SHIPROCKET_EMAIL / SHIPROCKET_PASSWORD", !secret && "COURIER_WEBHOOK_TOKEN"].filter(Boolean).join(", ")}`,
-    };
+  async testConnection() {
+    const missing = ["SHIPROCKET_EMAIL", "SHIPROCKET_PASSWORD", "SHIPROCKET_PICKUP_LOCATION", "COURIER_WEBHOOK_TOKEN"].filter(
+      (name) => !process.env[name]
+    );
+    if (this.shiprocket.isConfigured()) {
+      try {
+        await this.shiprocket.login(true);
+      } catch (error) {
+        return { ok: false, message: (error as Error).message };
+      }
+    }
+    return missing.length
+      ? { ok: false, message: `Missing on the server: ${missing.join(", ")}` }
+      : { ok: true, message: "Shiprocket login works and the server is configured." };
   }
 
   // ---------------------------------------------------------- categories ----

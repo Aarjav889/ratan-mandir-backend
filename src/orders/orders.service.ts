@@ -2,6 +2,9 @@ import { HttpException, Injectable } from "@nestjs/common";
 import type { OrderStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { InvoicesService } from "../invoices/invoices.service";
+import { normalizeMobile } from "../lib/mobile";
+import { OrderEmailService } from "../mail/order-email.service";
+import { normalizeEmail } from "../otp/otp.service";
 
 /**
  * Single place that changes an order's paid/cancelled state, so stock is
@@ -13,11 +16,13 @@ import { InvoicesService } from "../invoices/invoices.service";
 export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly invoices: InvoicesService
+    private readonly invoices: InvoicesService,
+    private readonly emails: OrderEmailService
   ) {}
 
   /** Moves an order to a new status, adjusting stock and issuing the invoice as needed. */
   async setStatus(orderId: string, next: OrderStatus, opts: { razorpayPaymentId?: string | null } = {}) {
+    let justPaid = false;
     const order = await this.prisma.$transaction(async (tx) => {
       const current = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
       if (!current) throw new HttpException({ error: "Order not found" }, 404);
@@ -63,6 +68,8 @@ export class OrdersService {
         }
       }
 
+      justPaid = wasPending && next !== "PENDING" && next !== "CANCELLED";
+
       return tx.order.update({
         where: { id: orderId },
         data: {
@@ -75,7 +82,58 @@ export class OrdersService {
     if (order.status === "PAID" || order.status === "SHIPPED" || order.status === "DELIVERED") {
       await this.invoices.tryIssueForOrder(order.id);
     }
+    // Not awaited: the buyer and the webhook shouldn't wait on the mail provider.
+    if (justPaid) void this.emails.confirmation(order.id);
+    void this.emails.shippingUpdate(order.id);
     return order;
+  }
+
+  /** Saves the payer's Razorpay phone / email on the order. Never fails the payment. */
+  async recordPayerContact(orderId: string, contact: { contact?: unknown; email?: unknown } | null) {
+    const paymentPhone = normalizeMobile(contact?.contact);
+    let paymentEmail = normalizeEmail(contact?.email);
+    // Razorpay's placeholder when the payer gave no email.
+    if (paymentEmail === "void@razorpay.com") paymentEmail = null;
+    if (!paymentPhone && !paymentEmail) return;
+    try {
+      await this.prisma.order.update({
+        where: { id: orderId },
+        data: { ...(paymentPhone ? { paymentPhone } : {}), ...(paymentEmail ? { paymentEmail } : {}) },
+      });
+    } catch (error) {
+      console.error(`Could not save payer contact on order ${orderId}`, error);
+    }
+  }
+
+  /**
+   * Moves paid guest orders into an account that just proved (by one-time code)
+   * it owns the number / email used to pay. The delivery phone is deliberately
+   * not matched: it may belong to someone else.
+   */
+  async claimGuestOrders(customerId: string, by: { paymentPhone: string } | { paymentEmail: string }) {
+    const orders = await this.prisma.order.findMany({
+      where: {
+        ...by,
+        status: { not: "PENDING" },
+        customerId: { not: customerId },
+        // Guest records have no way to log in; real accounts are never touched.
+        customer: { loginPhone: null, email: null, passwordHash: null },
+      },
+      select: { id: true, customerId: true, shippingAddressId: true },
+    });
+    if (orders.length === 0) return;
+    const guestIds = orders.map((o) => o.customerId!);
+    await this.prisma.$transaction([
+      this.prisma.order.updateMany({ where: { id: { in: orders.map((o) => o.id) } }, data: { customerId } }),
+      this.prisma.address.updateMany({
+        where: { id: { in: orders.flatMap((o) => o.shippingAddressId ?? []) } },
+        data: { customerId },
+      }),
+      // Drop the now-empty guest records so admin doesn't list the buyer twice.
+      this.prisma.customer.deleteMany({
+        where: { id: { in: guestIds }, orders: { none: {} }, addresses: { none: {} } },
+      }),
+    ]);
   }
 
   /** Payment confirmed. Safe to call repeatedly (webhook + browser confirm). */

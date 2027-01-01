@@ -30,7 +30,7 @@ export class PaymentsController {
       throw new HttpException({ error: "Invalid webhook signature" }, 400);
     }
 
-    let payload: { event?: string; payload?: { payment?: { entity?: { id?: string; order_id?: string } } } };
+    let payload: { event?: string; payload?: { payment?: { entity?: { id?: string; order_id?: string; contact?: string; email?: string } } } };
     try {
       payload = JSON.parse(rawBody);
     } catch {
@@ -41,6 +41,7 @@ export class PaymentsController {
     if (payload.event === "payment.captured" && paymentEntity?.order_id) {
       const order = await this.prisma.order.findFirst({ where: { razorpayOrderId: paymentEntity.order_id } });
       if (order) {
+        await this.orders.recordPayerContact(order.id, paymentEntity);
         // Marks paid, takes stock and issues the GST invoice (idempotent).
         // A sold-out conflict must not make Razorpay retry the webhook forever.
         try {

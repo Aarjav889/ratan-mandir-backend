@@ -2,7 +2,7 @@
 export const SELLER = {
   tradeName: "Ratanmandir",
   registeredName: "Ratanmandir",
-  addressLines: ["Housing Colony, Bhind, Madhya Pradesh - 477001, India"],
+  addressLines: ["42, G2 Chanakya Pride, in front of Mahaveer Park,", "Indore, Madhya Pradesh - 452018, India"],
   gstin: "23BLYPJ2505D1ZA",
   stateName: "Madhya Pradesh",
   stateCode: "23",

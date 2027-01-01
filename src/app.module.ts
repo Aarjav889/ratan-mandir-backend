@@ -14,6 +14,8 @@ import { InvoicesModule } from "./invoices/invoices.module";
 import { OrdersModule } from "./orders/orders.module";
 import { PincodeModule } from "./pincode/pincode.module";
 import { JournalModule } from "./journal/journal.module";
+import { ShiprocketModule } from "./shiprocket/shiprocket.module";
+import { MailModule } from "./mail/mail.module";
 import { DeliveryModule } from "./delivery/delivery.module";
 
 @Module({
@@ -32,6 +34,8 @@ import { DeliveryModule } from "./delivery/delivery.module";
     InvoicesModule,
     OrdersModule,
     PincodeModule,
+    ShiprocketModule,
+    MailModule,
     DeliveryModule,
     JournalModule,
   ],

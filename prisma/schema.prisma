@@ -229,6 +229,14 @@ model Order {
   totalAmount       Decimal     @db.Decimal(10, 2)
   razorpayOrderId   String?
   razorpayPaymentId String?
+  // Payer contact read from Razorpay after payment. Used to hand guest orders to
+  // the account that later proves it owns this number / email.
+  paymentPhone      String?
+  paymentEmail      String?
+  // Email typed at checkout; order emails go here first.
+  contactEmail            String?
+  confirmationEmailSentAt DateTime?
+  shippingEmailsSent      String[]  @default([])
   shippingAddressId String?
   shippingAddress   Address?    @relation(fields: [shippingAddressId], references: [id])
   couponId          String?
@@ -242,6 +250,9 @@ model Order {
   // Shipping page. Null until the parcel is booked.
   courier            String?
   awb                String?
+  // Set once the order is booked in Shiprocket from the admin panel.
+  shiprocketOrderId    String?
+  shiprocketShipmentId String?
   shippingStatus     ShippingStatus?
   shippingNote       String?
   shippingUpdatedAt  DateTime?
@@ -252,6 +263,8 @@ model Order {
   @@index([customerId])
   @@index([status])
   @@index([awb])
+  @@index([paymentPhone])
+  @@index([paymentEmail])
 }
 
 model Coupon {

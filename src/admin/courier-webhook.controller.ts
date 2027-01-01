@@ -1,6 +1,7 @@
 import { Body, Controller, Headers, HttpCode, HttpException, Post } from "@nestjs/common";
 import { ShippingStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { OrderEmailService } from "../mail/order-email.service";
 
 // Courier (Shiprocket) status text -> our ShippingStatus. Unknown text is ignored.
 function mapStatus(raw: string): ShippingStatus | null {
@@ -16,7 +17,10 @@ function mapStatus(raw: string): ShippingStatus | null {
 
 @Controller("webhooks")
 export class CourierWebhookController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emails: OrderEmailService
+  ) {}
 
   @Post("courier-tracking")
   @HttpCode(200)
@@ -45,6 +49,7 @@ export class CourierWebhookController {
         ...(status === "DELIVERED" ? { status: "DELIVERED" } : order.status === "PAID" && status !== "PICKUP_PENDING" ? { status: "SHIPPED" } : {}),
       },
     });
+    void this.emails.shippingUpdate(order.id);
     return { ok: true };
   }
 }

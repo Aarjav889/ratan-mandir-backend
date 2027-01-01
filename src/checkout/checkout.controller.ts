@@ -7,9 +7,27 @@ import { CouponsService, type CouponLine } from "../coupons/coupons.service";
 import { parseOrThrow } from "../common/zod";
 import { OrdersService } from "../orders/orders.service";
 import { PincodeService } from "../pincode/pincode.service";
-import { CustomerGuard, AuthedRequest } from "../auth/guards";
+import { OptionalCustomerGuard, AuthedRequest } from "../auth/guards";
+import { clientIp } from "../common/client-ip";
 import { SIDDH_FEE } from "../lib/purposes";
 import { normalizeMobile } from "../lib/mobile";
+
+// Anyone can create a pending order as a guest, so cap it per IP (per server instance).
+const GUEST_LIMIT = 10;
+const GUEST_WINDOW_MS = 10 * 60_000;
+const guestAttempts = new Map<string, number[]>();
+
+function limitGuest(ip: string) {
+  const now = Date.now();
+  for (const [key, times] of guestAttempts) {
+    if (now - times[times.length - 1] >= GUEST_WINDOW_MS) guestAttempts.delete(key);
+  }
+  const recent = (guestAttempts.get(ip) ?? []).filter((t) => now - t < GUEST_WINDOW_MS);
+  if (recent.length >= GUEST_LIMIT) {
+    throw new HttpException({ error: "Too many attempts. Please try again in a few minutes, or log in." }, 429);
+  }
+  guestAttempts.set(ip, [...recent, now]);
+}
 
 const confirmSchema = z.object({
   dbOrderId: z.string().min(1),
@@ -70,7 +88,7 @@ const checkoutSchema = z.object({
 });
 
 @Controller("checkout")
-@UseGuards(CustomerGuard)
+@UseGuards(OptionalCustomerGuard)
 export class CheckoutController {
   constructor(
     private readonly prisma: PrismaService,
@@ -92,24 +110,37 @@ export class CheckoutController {
       body: { error: "Invalid payload", details: e.flatten() },
     }));
     const order = await this.prisma.order.findUnique({ where: { id: dbOrderId } });
-    if (!order || order.customerId !== req.customer!.customerId) {
-      throw new HttpException({ error: "Order not found" }, 404);
-    }
+    if (!order) throw new HttpException({ error: "Order not found" }, 404);
 
-    if (order.status === "PENDING") {
-      const isMock = !process.env.RAZORPAY_KEY_SECRET && (order.razorpayOrderId ?? "").startsWith("order_MOCK");
-      if (!isMock) {
-        const ok =
-          !!order.razorpayOrderId &&
-          !!razorpayPaymentId &&
-          !!razorpaySignature &&
-          this.razorpay.verifyPaymentSignature({
-            orderId: order.razorpayOrderId,
-            paymentId: razorpayPaymentId,
-            signature: razorpaySignature,
-          });
-        if (!ok) throw new HttpException({ error: "Payment could not be verified" }, 400);
+    const isMock =
+      process.env.NODE_ENV !== "production" &&
+      !process.env.RAZORPAY_KEY_SECRET &&
+      (order.razorpayOrderId ?? "").startsWith("order_MOCK");
+    if (isMock) {
+      // Nothing to verify in demo mode, so an account's order still needs that account.
+      const owner = order.customerId
+        ? await this.prisma.customer.findUnique({ where: { id: order.customerId } })
+        : null;
+      const isGuestOrder = !owner || (!owner.loginPhone && !owner.email && !owner.passwordHash);
+      if (!isGuestOrder && order.customerId !== req.customer?.customerId) {
+        throw new HttpException({ error: "Order not found" }, 404);
       }
+    } else {
+      // The signature is the proof of payment, with or without a session.
+      const ok =
+        !!order.razorpayOrderId &&
+        !!razorpayPaymentId &&
+        !!razorpaySignature &&
+        this.razorpay.verifyPaymentSignature({
+          orderId: order.razorpayOrderId,
+          paymentId: razorpayPaymentId,
+          signature: razorpaySignature,
+        });
+      if (!ok) throw new HttpException({ error: "Payment could not be verified" }, 400);
+    }
+    // Saved before marking paid so it is there even if stock ran out.
+    if (!isMock) {
+      await this.orders.recordPayerContact(order.id, await this.razorpay.fetchPayerContact(razorpayPaymentId!));
     }
     // Marks paid, takes stock and issues the invoice; idempotent if the webhook got there first.
     await this.orders.markPaid(order.id, razorpayPaymentId ?? order.razorpayPaymentId);
@@ -119,6 +150,7 @@ export class CheckoutController {
   @Post()
   @HttpCode(200)
   async checkout(@Body() body: unknown, @Req() req: AuthedRequest) {
+    if (!req.customer) limitGuest(clientIp(req) ?? "unknown");
     const { items, shippingAddress, couponCode } = parseOrThrow(checkoutSchema, body, (e) => ({
       status: 400,
       body: { error: "Invalid checkout payload", details: e.flatten() },
@@ -218,15 +250,16 @@ export class CheckoutController {
       }
       const finalAmount = totalAmount - discountAmount;
 
-      // Only logged-in customers can order; the account comes from the session, not the form.
-      const customer = await this.prisma.customer.update({
-        where: { id: req.customer!.customerId },
-        data: { name: shippingAddress.name, phone: shippingAddress.phone },
-      });
-
       // City and state come from the pincode directory so the address can't be spoofed.
       const place = await this.pincodes.lookup(shippingAddress.pincode);
       if (!place) throw new HttpException({ error: "Please enter a valid Indian pincode." }, 400);
+
+      // A logged-in buyer's account comes from the session, not the form. A guest gets a
+      // fresh record with no login details, so no existing account is ever changed.
+      const contact = { name: shippingAddress.name, phone: shippingAddress.phone };
+      const customer = req.customer
+        ? await this.prisma.customer.update({ where: { id: req.customer.customerId }, data: contact })
+        : await this.prisma.customer.create({ data: contact });
 
       const address = await this.prisma.address.create({
         data: {
@@ -249,6 +282,7 @@ export class CheckoutController {
           couponId,
           discountAmount: couponId ? discountAmount : null,
           buyerGstin: shippingAddress.gstin ?? null,
+          contactEmail: shippingAddress.email,
           items: { create: orderItemsData },
         },
       });

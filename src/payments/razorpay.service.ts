@@ -43,6 +43,8 @@ export class RazorpayService {
     const client = this.getClient();
 
     if (!client) {
+      // Without keys nothing is really charged, so never accept orders like that in production.
+      if (process.env.NODE_ENV === "production") throw new Error("Razorpay keys are not configured");
       // ---- STUB: no live Razorpay keys configured ----
       const mockId = `order_MOCK${Math.random().toString(36).slice(2, 12)}`;
       return { id: mockId, amount: input.amountInPaise, currency: "INR", status: "created", isMock: true };
@@ -64,6 +66,19 @@ export class RazorpayService {
     };
   }
 
+  /** Phone / email the payer gave Razorpay. Null in stub mode or if the lookup fails. */
+  async fetchPayerContact(paymentId: string): Promise<{ contact?: unknown; email?: unknown } | null> {
+    const client = this.getClient();
+    if (!client) return null;
+    try {
+      const payment = await client.payments.fetch(paymentId);
+      return { contact: payment.contact, email: payment.email };
+    } catch (error) {
+      console.error(`Could not read payment ${paymentId} from Razorpay`, error);
+      return null;
+    }
+  }
+
   /**
    * Verifies the signature Razorpay sends after a successful checkout.
    * In stub mode (no key secret) this always returns true — DO NOT ship that
@@ -71,7 +86,7 @@ export class RazorpayService {
    */
   verifyPaymentSignature(params: { orderId: string; paymentId: string; signature: string }): boolean {
     const keySecret = process.env.RAZORPAY_KEY_SECRET;
-    if (!keySecret) return true; // STUB MODE
+    if (!keySecret) return process.env.NODE_ENV !== "production"; // STUB MODE
 
     const expected = crypto
       .createHmac("sha256", keySecret)
@@ -86,7 +101,7 @@ export class RazorpayService {
    */
   verifyWebhookSignature(rawBody: string, signature: string): boolean {
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
-    if (!webhookSecret) return true; // STUB MODE
+    if (!webhookSecret) return process.env.NODE_ENV !== "production"; // STUB MODE
 
     const expected = crypto.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
     return expected === signature;

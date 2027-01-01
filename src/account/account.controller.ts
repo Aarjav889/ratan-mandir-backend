@@ -7,6 +7,8 @@ import { CUSTOMER_COOKIE, CUSTOMER_MAX_AGE, SessionService } from "../auth/sessi
 import { AuthedRequest, CustomerGuard } from "../auth/guards";
 import { clearSessionCookie, setSessionCookie } from "../common/cookies";
 import { parseOrThrow } from "../common/zod";
+import { clientIp } from "../common/client-ip";
+import { OrdersService } from "../orders/orders.service";
 import { OtpService, normalizeIdentifier } from "../otp/otp.service";
 
 const channelSchema = z.enum(["whatsapp", "email"]).transform((c) => (c === "whatsapp" ? OtpChannel.WHATSAPP : OtpChannel.EMAIL));
@@ -25,18 +27,13 @@ const BAD_IDENTIFIER = (channel: OtpChannel) =>
     400
   );
 
-function clientIp(req: AuthedRequest): string | null {
-  const fwd = req.headers["x-forwarded-for"];
-  const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
-  return first || req.ip || null;
-}
-
 @Controller("account")
 export class AccountController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sessions: SessionService,
-    private readonly otp: OtpService
+    private readonly otp: OtpService,
+    private readonly ordersService: OrdersService
   ) {}
 
   private async startSession(res: Response, customer: SessionCustomer) {
@@ -45,6 +42,18 @@ export class AccountController {
     return {
       customer: { id: customer.id, name: customer.name, email: customer.email, loginPhone: customer.loginPhone },
     };
+  }
+
+  /** Picks up orders placed as a guest. A failure here must not block the login. */
+  private async claimGuestOrders(customerId: string, channel: OtpChannel, identifier: string) {
+    try {
+      await this.ordersService.claimGuestOrders(
+        customerId,
+        channel === "WHATSAPP" ? { paymentPhone: identifier } : { paymentEmail: identifier }
+      );
+    } catch (error) {
+      console.error(`Could not claim guest orders for customer ${customerId}`, error);
+    }
   }
 
   private parse<S extends z.ZodTypeAny>(schema: S, body: unknown): z.infer<S> {
@@ -99,6 +108,7 @@ export class AccountController {
         if (!customer) throw error;
       }
     }
+    await this.claimGuestOrders(customer.id, channel, identifier);
     return this.startSession(res, customer);
   }
 
@@ -136,6 +146,7 @@ export class AccountController {
             : { email: identifier, emailVerifiedAt: now },
         select: { id: true, name: true, email: true, loginPhone: true },
       });
+      await this.claimGuestOrders(customer.id, channel, identifier);
       return { customer };
     } catch (error) {
       if ((error as { code?: string })?.code === "P2002") {
